@@ -14,12 +14,14 @@ import DsmWallpaper from './DsmWallpaper.vue'
 import DsmWindow from './DsmWindow.vue'
 import FileStationApp from '../../apps/file-station/FileStationApp.vue'
 import VideoPlayerApp from '../../apps/video-player/VideoPlayerApp.vue'
+import ImageViewerApp from '../../apps/image-viewer/ImageViewerApp.vue'
 import CodeEditorApp from '../../apps/code-editor/CodeEditorApp.vue'
 import MountManagerApp from '../../apps/mount-manager/MountManagerApp.vue'
 import DockerManagerApp from '../../apps/docker-manager/DockerManagerApp.vue'
 import MonitorApp from '../../apps/monitor/MonitorApp.vue'
 import WargameRunnerApp from '../../apps/wargame/WargameRunnerApp.vue'
 import WebTerminalApp from '../../apps/terminal/WebTerminalApp.vue'
+import ShareManagerApp from '../../apps/shares/ShareManagerApp.vue'
 import SettingsApp from '../../apps/settings/SettingsApp.vue'
 
 const authStore = useAuthStore()
@@ -96,10 +98,14 @@ function handleLaunchApp(app: DesktopAppDefinition): void {
     case 'monitor':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'monitor' } })
       return
+    case 'shares':
+      desktopStore.openWindow({ title: app.title, payload: { kind: 'shares' } })
+      return
     case 'settings':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'settings' } })
       return
     case 'video-player':
+    case 'image-viewer':
     case 'code-editor':
       return
     default: {
@@ -281,6 +287,13 @@ function diskUsedBytes(total: number, free: number): number {
           :rel-path="win.payload.relPath"
           :file-name="win.payload.fileName"
         />
+        <ImageViewerApp
+          v-else-if="win.payload.kind === 'image-viewer'"
+          :window-id="win.id"
+          :root-id="win.payload.rootId"
+          :rel-path="win.payload.relPath"
+          :file-name="win.payload.fileName"
+        />
         <CodeEditorApp
           v-else-if="win.payload.kind === 'code-editor'"
           :window-id="win.id"
@@ -299,6 +312,7 @@ function diskUsedBytes(total: number, free: number): number {
           v-else-if="win.payload.kind === 'terminal'"
           :initial-target="win.payload.initialTarget"
         />
+        <ShareManagerApp v-else-if="win.payload.kind === 'shares'" />
         <SettingsApp v-else-if="win.payload.kind === 'settings'" />
       </DsmWindow>
 

@@ -4,12 +4,14 @@ import { computed, ref } from 'vue'
 export type AppId =
   | 'file-station'
   | 'video-player'
+  | 'image-viewer'
   | 'code-editor'
   | 'mounts'
   | 'docker'
   | 'wargame'
   | 'terminal'
   | 'monitor'
+  | 'shares'
   | 'settings'
 
 export interface WargameLaunchSource {
@@ -29,12 +31,14 @@ export interface TerminalLaunchTarget {
 export type WindowPayload =
   | { readonly kind: 'file-station'; readonly initialRootId?: string; readonly initialPath?: string }
   | { readonly kind: 'video-player'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
+  | { readonly kind: 'image-viewer'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'code-editor'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'mounts' }
   | { readonly kind: 'docker' }
   | { readonly kind: 'wargame'; readonly launchSource?: WargameLaunchSource }
   | { readonly kind: 'terminal'; readonly initialTarget?: TerminalLaunchTarget }
   | { readonly kind: 'monitor' }
+  | { readonly kind: 'shares' }
   | { readonly kind: 'settings' }
 
 export interface DesktopAppDefinition {
@@ -67,6 +71,15 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     showOnDesktop: false,
     defaultWidth: 900,
     defaultHeight: 560,
+  },
+  {
+    id: 'image-viewer',
+    title: '이미지 뷰어',
+    subtitle: '이미지 미리보기 및 확대/회전',
+    requiresPrivate: false,
+    showOnDesktop: false,
+    defaultWidth: 880,
+    defaultHeight: 600,
   },
   {
     id: 'code-editor',
@@ -121,6 +134,15 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     showOnDesktop: true,
     defaultWidth: 840,
     defaultHeight: 560,
+  },
+  {
+    id: 'shares',
+    title: '공유 링크 관리',
+    subtitle: '발급한 외부 공유 링크 조회 및 폐기',
+    requiresPrivate: false,
+    showOnDesktop: true,
+    defaultWidth: 820,
+    defaultHeight: 520,
   },
   {
     id: 'settings',
@@ -188,11 +210,18 @@ export const useDesktopStore = defineStore('desktop', () => {
         case 'wargame':
         case 'terminal':
         case 'monitor':
+        case 'shares':
         case 'settings':
           return true
         case 'video-player':
           return (
             w.payload.kind === 'video-player' &&
+            w.payload.rootId === params.payload.rootId &&
+            w.payload.relPath === params.payload.relPath
+          )
+        case 'image-viewer':
+          return (
+            w.payload.kind === 'image-viewer' &&
             w.payload.rootId === params.payload.rootId &&
             w.payload.relPath === params.payload.relPath
           )

@@ -264,6 +264,37 @@ export const api = {
     return `/api/files/download?${qs.toString()}`
   },
 
+  async downloadBatchZip(params: {
+    readonly rootId: string
+    readonly relPaths: readonly string[]
+  }): Promise<void> {
+    const res = await fetch('/api/files/download-zip', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+    if (!res.ok) {
+      let msg = `압축 다운로드에 실패했습니다 (${res.status})`
+      try {
+        const body: unknown = await res.json()
+        msg = extractErrorMessage(body, msg)
+      } catch {
+        // ignore
+      }
+      throw new Error(msg)
+    }
+    const blob = await res.blob()
+    const blobUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = blobUrl
+    a.download = 'selected-files.zip'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 5000)
+  },
+
   rawFileUrl(params: { readonly rootId: string; readonly relPath: string }): string {
     const qs = new URLSearchParams({ root: params.rootId, path: params.relPath })
     return `/api/files/raw?${qs.toString()}`

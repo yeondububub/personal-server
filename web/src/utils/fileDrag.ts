@@ -9,6 +9,13 @@ export interface DsmFileDragPayload {
   readonly name: string
   readonly isDir: boolean
   readonly kind: FileKind
+  readonly items?: readonly {
+    readonly rootId: string
+    readonly relPath: string
+    readonly name: string
+    readonly isDir: boolean
+    readonly kind: FileKind
+  }[]
 }
 
 export interface DsmFilesChangedDetail {
@@ -49,6 +56,26 @@ export function hasDsmFileDragData(dt: DataTransfer | null): boolean {
   return Array.from(dt.types).includes(DSM_FILE_DRAG_MIME)
 }
 
+function parseSingleItem(obj: Record<string, unknown>): DsmFileDragPayload | null {
+  const kind = parseFileKind(obj.kind)
+  if (
+    typeof obj.rootId !== 'string' ||
+    typeof obj.relPath !== 'string' ||
+    typeof obj.name !== 'string' ||
+    typeof obj.isDir !== 'boolean' ||
+    kind === null
+  ) {
+    return null
+  }
+  return {
+    rootId: obj.rootId,
+    relPath: obj.relPath,
+    name: obj.name,
+    isDir: obj.isDir,
+    kind,
+  }
+}
+
 export function readDsmFileDragData(dt: DataTransfer | null): DsmFileDragPayload | null {
   if (!dt) return null
   const raw = dt.getData(DSM_FILE_DRAG_MIME)
@@ -56,23 +83,21 @@ export function readDsmFileDragData(dt: DataTransfer | null): DsmFileDragPayload
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!isRecord(parsed)) return null
-    const kind = parseFileKind(parsed.kind)
-    if (
-      typeof parsed.rootId !== 'string' ||
-      typeof parsed.relPath !== 'string' ||
-      typeof parsed.name !== 'string' ||
-      typeof parsed.isDir !== 'boolean' ||
-      kind === null
-    ) {
-      return null
+    const primary = parseSingleItem(parsed)
+    if (!primary) return null
+    let items: DsmFileDragPayload[] | undefined
+    if (Array.isArray(parsed.items)) {
+      const valid: DsmFileDragPayload[] = []
+      for (const item of parsed.items) {
+        if (!isRecord(item)) continue
+        const parsedItem = parseSingleItem(item)
+        if (parsedItem) valid.push(parsedItem)
+      }
+      if (valid.length > 0) {
+        items = valid
+      }
     }
-    return {
-      rootId: parsed.rootId,
-      relPath: parsed.relPath,
-      name: parsed.name,
-      isDir: parsed.isDir,
-      kind,
-    }
+    return items ? { ...primary, items } : primary
   } catch {
     return null
   }

@@ -91,6 +91,7 @@ func (h *Handler) Routes(accessTier string) chi.Router {
 	r.Get("/text", h.handleReadText(accessTier))
 	r.Put("/text", h.handleWriteText(accessTier))
 	r.Get("/download", h.handleDownload(accessTier))
+	r.Post("/download-zip", h.handleDownloadBatchZip(accessTier))
 	r.Get("/raw", h.handleRaw(accessTier))
 	r.Post("/upload", h.handleMultipartUpload(accessTier))
 	r.Post("/upload/init", h.handleUploadInit(accessTier))
@@ -641,6 +642,136 @@ func (h *Handler) handleDownload(accessTier string) http.HandlerFunc {
 
 		setAttachmentHeader(w, st.Name())
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+	}
+}
+
+func (h *Handler) handleDownloadBatchZip(accessTier string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			RootID   string   `json:"rootId"`
+			RelPaths []string `json:"relPaths"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
+			return
+		}
+		if len(req.RelPaths) == 0 {
+			httputil.WriteError(w, http.StatusBadRequest, "다운로드할 항목을 선택하세요.")
+			return
+		}
+		if len(req.RelPaths) > 200 {
+			httputil.WriteError(w, http.StatusBadRequest, "한 번에 최대 200개 항목까지 압축할 수 있습니다.")
+			return
+		}
+
+		type resolvedTarget struct {
+			realPath string
+			name     string
+			isDir    bool
+		}
+		targets := make([]resolvedTarget, 0, len(req.RelPaths))
+		seen := make(map[string]struct{}, len(req.RelPaths))
+		for _, rel := range req.RelPaths {
+			realPath, cleanRel, err := h.jail.ResolveExistingForTier(req.RootID, rel, accessTier)
+			if err != nil {
+				writeJailError(w, err)
+				return
+			}
+			if _, dup := seen[realPath]; dup {
+				continue
+			}
+			seen[realPath] = struct{}{}
+			st, err := os.Stat(realPath)
+			if err != nil {
+				writeJailError(w, err)
+				return
+			}
+			name := filepath.Base(realPath)
+			if cleanRel == "" {
+				name = req.RootID
+			}
+			targets = append(targets, resolvedTarget{
+				realPath: realPath,
+				name:     name,
+				isDir:    st.IsDir(),
+			})
+		}
+
+		rootCfg, _ := h.jail.Root(req.RootID)
+		w.Header().Set("Content-Type", "application/zip")
+		setAttachmentHeader(w, "selected-files.zip")
+		w.WriteHeader(http.StatusOK)
+
+		zw := zip.NewWriter(w)
+		defer func() { _ = zw.Close() }()
+
+		addFile := func(fullPath, zipPath string) {
+			resolved, err := filepath.EvalSymlinks(fullPath)
+			if err != nil || !isWithinRoot(resolved, rootCfg.Path) {
+				return
+			}
+			info, err := os.Stat(resolved)
+			if err != nil || info.IsDir() {
+				return
+			}
+			hdr, err := zip.FileInfoHeader(info)
+			if err != nil {
+				return
+			}
+			hdr.Name = zipPath
+			hdr.Method = zip.Deflate
+			writer, err := zw.CreateHeader(hdr)
+			if err != nil {
+				return
+			}
+			f, err := os.Open(resolved)
+			if err != nil {
+				return
+			}
+			_, _ = io.Copy(writer, f)
+			_ = f.Close()
+		}
+
+		for _, t := range targets {
+			if !t.isDir {
+				addFile(t.realPath, t.name)
+				continue
+			}
+			_ = filepath.WalkDir(t.realPath, func(curr string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return nil
+				}
+				name := d.Name()
+				if strings.HasPrefix(name, ".ps-atomic-") || strings.HasPrefix(name, ".ps-upload-") {
+					return nil
+				}
+				resolved, err := filepath.EvalSymlinks(curr)
+				if err != nil || !isWithinRoot(resolved, rootCfg.Path) {
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				rel, err := filepath.Rel(t.realPath, curr)
+				if err != nil {
+					return nil
+				}
+				zipRel := t.name
+				if rel != "." {
+					zipRel = t.name + "/" + filepath.ToSlash(rel)
+				}
+				info, err := os.Stat(resolved)
+				if err != nil {
+					return nil
+				}
+				if info.IsDir() {
+					_, _ = zw.Create(zipRel + "/")
+					return nil
+				}
+				addFile(curr, zipRel)
+				return nil
+			})
+		}
 	}
 }
 

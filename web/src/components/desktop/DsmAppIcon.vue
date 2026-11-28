@@ -153,6 +153,38 @@ function sizeClass(size: 'xs' | 'sm' | 'md' | 'lg'): string {
       <path d="M27.5 23.5L42 32l-14.5 8.5V23.5z" fill="#FFFFFF" />
     </svg>
 
+    <!-- Image Viewer: Synology Photos vibrant sky/sun landscape -->
+    <svg v-else-if="appId === 'image-viewer'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+      <defs>
+        <linearGradient id="iv-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#38BDF8" />
+          <stop offset="100%" stop-color="#0284C7" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#iv-bg)" />
+      <circle cx="22" cy="22" r="5" fill="#FDE047" />
+      <path d="M10 47l14-16 10 10 8-9 12 15H10z" fill="#FFFFFF" opacity="0.92" />
+    </svg>
+
+    <!-- Share Manager: teal-blue link chain -->
+    <svg v-else-if="appId === 'shares'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+      <defs>
+        <linearGradient id="sh-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2DD4BF" />
+          <stop offset="100%" stop-color="#0D9488" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#sh-bg)" />
+      <path
+        d="M27.5 36.5l9-9M23 31l-4 4a6.5 6.5 0 0 0 9.2 9.2l4-4M41 33l4-4a6.5 6.5 0 0 0-9.2-9.2l-4 4"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="3.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+
     <!-- Settings: Synology Control Panel slate-blue gear -->
     <svg v-else-if="appId === 'settings'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
       <defs>

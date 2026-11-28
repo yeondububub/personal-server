@@ -19,6 +19,9 @@ import {
   FilePlus2,
   Settings2,
   Lock,
+  Search,
+  ArrowUp,
+  ArrowDown,
   X,
 } from 'lucide-vue-next'
 import { api } from '../../api/client'
@@ -47,12 +50,20 @@ const authStore = useAuthStore()
 const desktopStore = useDesktopStore()
 const mountsStore = useMountsStore()
 
+type SortField = 'name' | 'size' | 'modTime'
+type SortDir = 'asc' | 'desc'
+
 const roots = ref<readonly MountRoot[]>([])
 const currentRootId = ref('')
 const currentRelPath = ref('')
 const currentReadOnly = ref(false)
 const entries = ref<readonly FileEntry[]>([])
-const selectedRelPath = ref<string | null>(null)
+const selectedPaths = ref<readonly string[]>([])
+const lastSelectedRelPath = ref<string | null>(null)
+const searchQuery = ref('')
+const sortField = ref<SortField>('name')
+const sortDir = ref<SortDir>('asc')
+const downloadingZip = ref(false)
 const loading = ref(false)
 const errorMessage = ref('')
 const dragKind = ref<'none' | 'os-files' | 'dsm-entry'>('none')
@@ -73,15 +84,103 @@ type DialogState =
   | { readonly kind: 'mkdir'; value: string }
   | { readonly kind: 'new-file'; value: string }
   | { readonly kind: 'rename'; readonly entry: FileEntry; value: string }
-  | { readonly kind: 'delete'; readonly entry: FileEntry }
+  | { readonly kind: 'delete'; readonly entries: readonly FileEntry[] }
 
 const dialog = ref<DialogState>({ kind: 'none' })
 const shareTarget = ref<{ readonly rootId: string; readonly relPath: string; readonly name: string } | null>(null)
 
-const selectedEntry = computed<FileEntry | null>(() => {
-  if (!selectedRelPath.value) return null
-  return entries.value.find((e) => e.relPath === selectedRelPath.value) ?? null
+const visibleEntries = computed<readonly FileEntry[]>(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  const filtered = q
+    ? entries.value.filter((entry) => entry.name.toLowerCase().includes(q))
+    : entries.value.slice()
+
+  const dirMul = sortDir.value === 'asc' ? 1 : -1
+  return filtered.slice().sort((a, b) => {
+    if (a.isDir !== b.isDir) {
+      return a.isDir ? -1 : 1
+    }
+    switch (sortField.value) {
+      case 'size':
+        return (a.size - b.size) * dirMul
+      case 'modTime':
+        return (a.modTime - b.modTime) * dirMul
+      case 'name':
+      default:
+        return a.name.localeCompare(b.name, 'ko', { numeric: true, sensitivity: 'base' }) * dirMul
+    }
+  })
 })
+
+const selectedPathSet = computed(() => new Set(selectedPaths.value))
+
+const selectedEntries = computed<readonly FileEntry[]>(() =>
+  entries.value.filter((e) => selectedPathSet.value.has(e.relPath)),
+)
+
+const selectedEntry = computed<FileEntry | null>(() => {
+  if (selectedEntries.value.length !== 1) return null
+  return selectedEntries.value[0] ?? null
+})
+
+const allVisibleSelected = computed(
+  () => visibleEntries.value.length > 0 && visibleEntries.value.every((e) => selectedPathSet.value.has(e.relPath)),
+)
+
+function toggleSort(field: SortField): void {
+  if (sortField.value === field) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortField.value = field
+    sortDir.value = field === 'name' ? 'asc' : 'desc'
+  }
+}
+
+function toggleSelectAll(): void {
+  if (allVisibleSelected.value) {
+    selectedPaths.value = []
+    lastSelectedRelPath.value = null
+    return
+  }
+  selectedPaths.value = visibleEntries.value.map((e) => e.relPath)
+  lastSelectedRelPath.value = visibleEntries.value[visibleEntries.value.length - 1]?.relPath ?? null
+}
+
+function toggleCheckbox(entry: FileEntry): void {
+  if (selectedPathSet.value.has(entry.relPath)) {
+    selectedPaths.value = selectedPaths.value.filter((p) => p !== entry.relPath)
+  } else {
+    selectedPaths.value = [...selectedPaths.value, entry.relPath]
+    lastSelectedRelPath.value = entry.relPath
+  }
+}
+
+function handleRowClick(ev: MouseEvent, entry: FileEntry): void {
+  if (ev.shiftKey && lastSelectedRelPath.value) {
+    const list = visibleEntries.value
+    const fromIdx = list.findIndex((e) => e.relPath === lastSelectedRelPath.value)
+    const toIdx = list.findIndex((e) => e.relPath === entry.relPath)
+    if (fromIdx >= 0 && toIdx >= 0) {
+      const start = Math.min(fromIdx, toIdx)
+      const end = Math.max(fromIdx, toIdx)
+      const range = list.slice(start, end + 1).map((e) => e.relPath)
+      const merged = new Set([...selectedPaths.value, ...range])
+      selectedPaths.value = Array.from(merged)
+      return
+    }
+  }
+  if (ev.metaKey || ev.ctrlKey) {
+    toggleCheckbox(entry)
+    return
+  }
+  selectedPaths.value = [entry.relPath]
+  lastSelectedRelPath.value = entry.relPath
+}
+
+function clearSelection(): void {
+  selectedPaths.value = []
+  lastSelectedRelPath.value = null
+}
 
 const breadcrumbs = computed(() => {
   if (!currentRelPath.value) return []
@@ -102,7 +201,9 @@ async function loadDirectory(rootId: string, relPath: string): Promise<void> {
     currentRelPath.value = res.relPath
     currentReadOnly.value = res.readOnly
     entries.value = res.entries
-    selectedRelPath.value = null
+    selectedPaths.value = []
+    lastSelectedRelPath.value = null
+    searchQuery.value = ''
     const rootName = roots.value.find((r) => r.id === res.rootId)?.name ?? res.rootId
     const suffix = res.relPath ? ` / ${res.relPath}` : ''
     desktopStore.setWindowTitle({
@@ -188,6 +289,18 @@ function handleOpenEntry(entry: FileEntry): void {
     })
     return
   }
+  if (entry.kind === 'image') {
+    desktopStore.openWindow({
+      title: `이미지 뷰어 - ${entry.name}`,
+      payload: {
+        kind: 'image-viewer',
+        rootId: currentRootId.value,
+        relPath: entry.relPath,
+        fileName: entry.name,
+      },
+    })
+    return
+  }
   if (entry.kind === 'code') {
     desktopStore.openWindow({
       title: `텍스트 편집기 - ${entry.name}`,
@@ -219,12 +332,24 @@ function openSelectedInEditor(): void {
 
 function handleEntryDragStart(ev: DragEvent, entry: FileEntry): void {
   if (!currentRootId.value) return
+  const rootId = currentRootId.value
+  const draggingSet =
+    selectedPathSet.value.has(entry.relPath) && selectedEntries.value.length > 1
+      ? selectedEntries.value
+      : [entry]
   setDsmFileDragData(ev.dataTransfer, {
-    rootId: currentRootId.value,
+    rootId,
     relPath: entry.relPath,
     name: entry.name,
     isDir: entry.isDir,
     kind: entry.kind,
+    items: draggingSet.map((item) => ({
+      rootId,
+      relPath: item.relPath,
+      name: item.name,
+      isDir: item.isDir,
+      kind: item.kind,
+    })),
   })
 }
 
@@ -235,9 +360,8 @@ function openRenameDialog(): void {
 }
 
 function openDeleteDialog(): void {
-  const entry = selectedEntry.value
-  if (!entry || currentReadOnly.value) return
-  dialog.value = { kind: 'delete', entry }
+  if (selectedEntries.value.length === 0 || currentReadOnly.value) return
+  dialog.value = { kind: 'delete', entries: selectedEntries.value }
 }
 
 async function uploadFiles(fileList: FileList | readonly File[]): Promise<void> {
@@ -292,17 +416,7 @@ async function moveDraggedEntry(
   toDirRel: string,
 ): Promise<void> {
   if (movingItem.value || !toRootId) return
-  if (payload.rootId === toRootId && parentRelOf(payload.relPath) === toDirRel) {
-    return
-  }
-  if (
-    payload.isDir &&
-    payload.rootId === toRootId &&
-    (toDirRel === payload.relPath || toDirRel.startsWith(`${payload.relPath}/`))
-  ) {
-    errorMessage.value = '폴더를 자기 자신의 하위 폴더로 이동할 수 없습니다.'
-    return
-  }
+  const targets = payload.items && payload.items.length > 0 ? payload.items : [payload]
 
   const targetRoot = roots.value.find((r) => r.id === toRootId)
   if (targetRoot?.readOnly) {
@@ -310,20 +424,42 @@ async function moveDraggedEntry(
     return
   }
 
+  const actionable = targets.filter((item) => {
+    if (item.rootId === toRootId && parentRelOf(item.relPath) === toDirRel) {
+      return false
+    }
+    return true
+  })
+  if (actionable.length === 0) return
+
+  for (const item of actionable) {
+    if (
+      item.isDir &&
+      item.rootId === toRootId &&
+      (toDirRel === item.relPath || toDirRel.startsWith(`${item.relPath}/`))
+    ) {
+      errorMessage.value = '폴더를 자기 자신의 하위 폴더로 이동할 수 없습니다.'
+      return
+    }
+  }
+
   movingItem.value = true
   errorMessage.value = ''
+  const affectedRoots = new Set<string>([toRootId])
   try {
-    await api.moveEntry({
-      fromRootId: payload.rootId,
-      fromRel: payload.relPath,
-      toRootId,
-      toDirRel,
-    })
-    const affected =
-      payload.rootId === toRootId ? [toRootId] : [payload.rootId, toRootId]
-    emitDsmFilesChanged(affected)
+    for (const item of actionable) {
+      await api.moveEntry({
+        fromRootId: item.rootId,
+        fromRel: item.relPath,
+        toRootId,
+        toDirRel,
+      })
+      affectedRoots.add(item.rootId)
+    }
+    emitDsmFilesChanged(Array.from(affectedRoots))
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '파일 이동에 실패했습니다.'
+    emitDsmFilesChanged(Array.from(affectedRoots))
   } finally {
     movingItem.value = false
   }
@@ -502,10 +638,12 @@ async function submitDialog(): Promise<void> {
         toRel: joinRelPath(parentRel, d.value),
       })
     } else if (d.kind === 'delete') {
-      await api.deleteEntry({
-        rootId: currentRootId.value,
-        relPath: d.entry.relPath,
-      })
+      for (const target of d.entries) {
+        await api.deleteEntry({
+          rootId: currentRootId.value,
+          relPath: target.relPath,
+        })
+      }
     }
 
     dialog.value = { kind: 'none' }
@@ -534,8 +672,23 @@ function openShareForSelection(): void {
   }
 }
 
-function downloadSelectionOrFolder(): void {
-  if (!currentRootId.value) return
+async function downloadSelectionOrFolder(): Promise<void> {
+  if (!currentRootId.value || downloadingZip.value) return
+  if (selectedEntries.value.length > 1) {
+    downloadingZip.value = true
+    errorMessage.value = ''
+    try {
+      await api.downloadBatchZip({
+        rootId: currentRootId.value,
+        relPaths: selectedEntries.value.map((e) => e.relPath),
+      })
+    } catch (err) {
+      errorMessage.value = err instanceof Error ? err.message : 'ZIP 다운로드에 실패했습니다.'
+    } finally {
+      downloadingZip.value = false
+    }
+    return
+  }
   const targetRel = selectedEntry.value ? selectedEntry.value.relPath : currentRelPath.value
   window.open(api.downloadUrl({ rootId: currentRootId.value, relPath: targetRel }), '_blank')
 }
@@ -677,6 +830,25 @@ function iconColorForKind(kind: FileKind): string {
       </div>
 
       <div class="flex shrink-0 flex-nowrap items-center gap-1.5">
+        <div class="relative shrink-0">
+          <Search class="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#94a3b8]" />
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="현재 폴더 검색..."
+            class="dsm-input w-40 pr-6 pl-7"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer text-[#94a3b8] hover:text-[#475569]"
+            title="검색어 지우기"
+            @click="searchQuery = ''"
+          >
+            <X class="h-3 w-3" />
+          </button>
+        </div>
+
         <button
           v-if="!currentReadOnly"
           type="button"
@@ -693,12 +865,12 @@ function iconColorForKind(kind: FileKind): string {
           v-if="!currentReadOnly"
           type="button"
           class="dsm-btn dsm-btn-danger"
-          :disabled="!selectedEntry"
+          :disabled="selectedEntries.length === 0"
           title="삭제"
           @click="openDeleteDialog"
         >
           <Trash2 class="h-3.5 w-3.5" />
-          <span>삭제</span>
+          <span>{{ selectedEntries.length > 1 ? `삭제 (${selectedEntries.length})` : '삭제' }}</span>
         </button>
 
         <button
@@ -805,30 +977,71 @@ function iconColorForKind(kind: FileKind): string {
           {{ errorMessage }}
         </div>
 
-        <div class="min-h-0 flex-1 overflow-auto bg-white" @click.self="selectedRelPath = null">
+        <div class="min-h-0 flex-1 overflow-auto bg-white" @click.self="clearSelection">
           <table class="w-full table-fixed border-collapse bg-white text-left text-[12px]">
             <thead class="sticky top-0 z-10 h-8 border-b border-[#dce2ea] bg-[#f8fafc] text-[#475569]">
               <tr>
-                <th class="border-r border-[#e2e8f0] px-3 font-medium">이름</th>
-                <th class="w-24 border-r border-[#e2e8f0] px-3 font-medium">크기</th>
-                <th class="hidden w-44 px-3 font-medium sm:table-cell">수정한 날짜</th>
+                <th class="w-9 border-r border-[#e2e8f0] px-2 text-center">
+                  <input
+                    type="checkbox"
+                    class="h-3.5 w-3.5 cursor-pointer accent-[#0572ec]"
+                    :checked="allVisibleSelected"
+                    :disabled="visibleEntries.length === 0"
+                    title="전체 선택"
+                    @change="toggleSelectAll"
+                  />
+                </th>
+                <th
+                  class="cursor-pointer select-none border-r border-[#e2e8f0] px-3 font-medium hover:bg-[#eef2f6]"
+                  @click="toggleSort('name')"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    <span>이름</span>
+                    <ArrowUp v-if="sortField === 'name' && sortDir === 'asc'" class="h-3 w-3 text-[#0572ec]" />
+                    <ArrowDown v-else-if="sortField === 'name' && sortDir === 'desc'" class="h-3 w-3 text-[#0572ec]" />
+                  </span>
+                </th>
+                <th
+                  class="w-24 cursor-pointer select-none border-r border-[#e2e8f0] px-3 font-medium hover:bg-[#eef2f6]"
+                  @click="toggleSort('size')"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    <span>크기</span>
+                    <ArrowUp v-if="sortField === 'size' && sortDir === 'asc'" class="h-3 w-3 text-[#0572ec]" />
+                    <ArrowDown v-else-if="sortField === 'size' && sortDir === 'desc'" class="h-3 w-3 text-[#0572ec]" />
+                  </span>
+                </th>
+                <th
+                  class="hidden w-44 cursor-pointer select-none px-3 font-medium hover:bg-[#eef2f6] sm:table-cell"
+                  @click="toggleSort('modTime')"
+                >
+                  <span class="inline-flex items-center gap-1">
+                    <span>수정한 날짜</span>
+                    <ArrowUp v-if="sortField === 'modTime' && sortDir === 'asc'" class="h-3 w-3 text-[#0572ec]" />
+                    <ArrowDown v-else-if="sortField === 'modTime' && sortDir === 'desc'" class="h-3 w-3 text-[#0572ec]" />
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!loading && entries.length === 0">
-                <td colspan="3" class="px-4 py-14 text-center text-[#64748b]">
-                  이 폴더는 비어 있습니다. 파일을 끌어다 놓거나 상단의 업로드 버튼을 클릭하세요.
+              <tr v-if="!loading && visibleEntries.length === 0">
+                <td colspan="4" class="px-4 py-14 text-center text-[#64748b]">
+                  {{
+                    searchQuery.trim()
+                      ? `'${searchQuery.trim()}'에 일치하는 항목이 없습니다.`
+                      : '이 폴더는 비어 있습니다. 파일을 끌어다 놓거나 상단의 업로드 버튼을 클릭하세요.'
+                  }}
                 </td>
               </tr>
               <tr
-                v-for="entry in entries"
+                v-for="entry in visibleEntries"
                 :key="entry.relPath"
                 draggable="true"
                 class="h-[34px] cursor-pointer select-none border-b border-[#f1f5f9] transition-colors"
                 :class="
                   dropTargetFolderRel === entry.relPath
                     ? 'bg-[#dbeafe] text-[#004eb3] ring-1 ring-inset ring-[#3b9bff]'
-                    : selectedRelPath === entry.relPath
+                    : selectedPathSet.has(entry.relPath)
                       ? 'bg-[#e6f0ff] text-[#004eb3]'
                       : 'text-[#1e293b] hover:bg-[#f5f8fc]'
                 "
@@ -836,9 +1049,17 @@ function iconColorForKind(kind: FileKind): string {
                 @dragover="handleFolderRowDragOver($event, entry)"
                 @dragleave="handleFolderRowDragLeave(entry)"
                 @drop="handleFolderRowDrop($event, entry)"
-                @click="selectedRelPath = entry.relPath"
+                @click="handleRowClick($event, entry)"
                 @dblclick="handleOpenEntry(entry)"
               >
+                <td class="px-2 text-center" @click.stop>
+                  <input
+                    type="checkbox"
+                    class="h-3.5 w-3.5 cursor-pointer accent-[#0572ec]"
+                    :checked="selectedPathSet.has(entry.relPath)"
+                    @change="toggleCheckbox(entry)"
+                  />
+                </td>
                 <td class="px-3">
                   <div class="flex min-w-0 items-center gap-2">
                     <component
@@ -851,13 +1072,13 @@ function iconColorForKind(kind: FileKind): string {
                 </td>
                 <td
                   class="whitespace-nowrap px-3 tabular-nums"
-                  :class="selectedRelPath === entry.relPath ? 'text-[#004eb3]' : 'text-[#64748b]'"
+                  :class="selectedPathSet.has(entry.relPath) ? 'text-[#004eb3]' : 'text-[#64748b]'"
                 >
                   {{ entry.isDir ? '-' : formatBytes(entry.size) }}
                 </td>
                 <td
                   class="hidden whitespace-nowrap px-3 tabular-nums sm:table-cell"
-                  :class="selectedRelPath === entry.relPath ? 'text-[#004eb3]' : 'text-[#64748b]'"
+                  :class="selectedPathSet.has(entry.relPath) ? 'text-[#004eb3]' : 'text-[#64748b]'"
                 >
                   {{ formatDateTime(entry.modTime) }}
                 </td>
@@ -867,8 +1088,16 @@ function iconColorForKind(kind: FileKind): string {
         </div>
 
         <div class="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-[#dce2ea] bg-[#f8fafc] px-3 text-[11px] text-[#64748b]">
-          <span class="shrink-0 whitespace-nowrap">총 {{ entries.length }}개 항목</span>
-          <span v-if="selectedEntry" class="truncate">선택됨: {{ selectedEntry.name }} (더블클릭하여 열기)</span>
+          <span class="shrink-0 whitespace-nowrap">
+            총 {{ visibleEntries.length }}개 항목
+            <template v-if="searchQuery.trim() && visibleEntries.length !== entries.length">
+              (전체 {{ entries.length }}개 중)
+            </template>
+          </span>
+          <span v-if="selectedEntries.length > 1" class="truncate font-medium text-[#0058cc]">
+            {{ selectedEntries.length }}개 선택됨 (드래그 이동 · ZIP 다운로드 · 일괄 삭제 가능)
+          </span>
+          <span v-else-if="selectedEntry" class="truncate">선택됨: {{ selectedEntry.name }} (더블클릭하여 열기)</span>
           <span v-else>파일을 창으로 드래그하여 업로드</span>
         </div>
 
@@ -924,7 +1153,12 @@ function iconColorForKind(kind: FileKind): string {
             />
           </template>
           <p v-else class="text-[12.5px] leading-relaxed text-[#334155]">
-            선택한 <strong class="font-semibold text-[#1e293b]">{{ dialog.entry.name }}</strong> 항목을 영구 삭제하시겠습니까?
+            <template v-if="dialog.entries.length === 1">
+              선택한 <strong class="font-semibold text-[#1e293b]">{{ dialog.entries[0]?.name }}</strong> 항목을 영구 삭제하시겠습니까?
+            </template>
+            <template v-else>
+              선택한 <strong class="font-semibold text-[#1e293b]">{{ dialog.entries.length }}개 항목</strong>을 영구 삭제하시겠습니까?
+            </template>
           </p>
         </div>
 
