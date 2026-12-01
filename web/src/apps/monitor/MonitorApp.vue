@@ -681,11 +681,11 @@ const NAV_TABS: readonly { readonly id: MonitorTab; readonly label: string }[] =
 
       <div v-else class="rounded-[6px] border border-[#dce2ea] bg-white shadow-2xs">
         <div class="border-b border-[#dce2ea] bg-[#f8fafc] px-4 py-2.5">
-          <h3 class="text-[13px] font-semibold text-[#1e293b]">마운트 볼륨 디스크 현황</h3>
+          <h3 class="text-[13px] font-semibold text-[#1e293b]">저장장치 디스크 현황</h3>
         </div>
 
         <div v-if="snapshot.disks.length === 0" class="py-10 text-center text-[#64748b]">
-          연결된 마운트 볼륨이 없습니다.
+          감지된 저장장치가 없습니다.
         </div>
 
         <div v-else class="divide-y divide-[#eef2f6]">

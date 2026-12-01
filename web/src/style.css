@@ -31,7 +31,8 @@ body,
 }
 
 /* Engineered Synology DSM 7 control primitives (4px radius, crisp borders) */
-.dsm-btn {
+@layer components {
+  .dsm-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -119,6 +120,7 @@ body,
   outline: none;
   border-color: var(--dsm-blue);
   box-shadow: 0 0 0 2px rgba(5, 114, 236, 0.14);
+}
 }
 
 .dsm-icon-label {

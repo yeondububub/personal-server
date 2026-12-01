@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -133,22 +132,20 @@ func handleSystemSummary(deps Dependencies, accessTier string) http.HandlerFunc 
 			TotalBytes uint64 `json:"totalBytes"`
 			FreeBytes  uint64 `json:"freeBytes"`
 		}
-		activeRoots := deps.Config.Storage.Roots
-		if deps.Jail != nil {
-			activeRoots = deps.Jail.RootsForTier(accessTier)
+		var storageDisks []monitor.DiskStat
+		if deps.Monitor != nil {
+			storageDisks = deps.Monitor.Snapshot(accessTier).Disks
+		} else {
+			storageDisks = monitor.CollectStorageDisks()
 		}
-		disks := make([]diskStat, 0, len(activeRoots))
-		for _, root := range activeRoots {
-			var st syscall.Statfs_t
-			if err := syscall.Statfs(root.Path, &st); err == nil {
-				bsize := uint64(st.Bsize)
-				disks = append(disks, diskStat{
-					ID:         root.ID,
-					Name:       root.Name,
-					TotalBytes: st.Blocks * bsize,
-					FreeBytes:  st.Bavail * bsize,
-				})
-			}
+		disks := make([]diskStat, 0, len(storageDisks))
+		for _, d := range storageDisks {
+			disks = append(disks, diskStat{
+				ID:         d.ID,
+				Name:       d.Name,
+				TotalBytes: d.TotalBytes,
+				FreeBytes:  d.FreeBytes,
+			})
 		}
 
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{

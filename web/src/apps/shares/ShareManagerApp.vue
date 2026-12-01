@@ -133,7 +133,7 @@ onMounted(() => {
           <input
             v-model="query"
             type="text"
-            placeholder="이름, 경로, 토큰 검색..."
+            placeholder="이름, 경로 검색..."
             class="dsm-input w-52 pl-8"
           />
         </div>

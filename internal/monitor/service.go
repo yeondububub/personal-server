@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -66,9 +65,10 @@ type Service struct {
 	jail    *files.Jail
 	started time.Time
 
-	mu      sync.RWMutex
-	latest  HostMetrics
-	prevNet bool
+	mu          sync.RWMutex
+	latest      HostMetrics
+	latestDisks []DiskStat
+	prevNet     bool
 	prevRx  uint64
 	prevTx  uint64
 	prevAt  time.Time
@@ -198,6 +198,8 @@ func (s *Service) collectSample() {
 		hasNet = true
 	}
 
+	disks := CollectStorageDisks()
+
 	s.mu.Lock()
 	if hasNet {
 		if s.prevNet {
@@ -217,43 +219,16 @@ func (s *Service) collectSample() {
 		s.prevAt = now
 	}
 	s.latest = m
+	s.latestDisks = disks
 	s.mu.Unlock()
 }
 
 func (s *Service) Snapshot(accessTier string) MonitorSnapshot {
 	s.mu.RLock()
 	metrics := s.latest
+	disks := make([]DiskStat, len(s.latestDisks))
+	copy(disks, s.latestDisks)
 	s.mu.RUnlock()
-
-	disks := make([]DiskStat, 0)
-	if s.jail != nil {
-		roots := s.jail.RootsForTier(accessTier)
-		disks = make([]DiskStat, 0, len(roots))
-		for _, root := range roots {
-			var st syscall.Statfs_t
-			if err := syscall.Statfs(root.Path, &st); err == nil {
-				bsize := uint64(st.Bsize)
-				total := st.Blocks * bsize
-				free := st.Bavail * bsize
-				var used uint64
-				if total >= free {
-					used = total - free
-				}
-				var usedPct float64
-				if total > 0 {
-					usedPct = round1(float64(used) / float64(total) * 100)
-				}
-				disks = append(disks, DiskStat{
-					ID:          root.ID,
-					Name:        root.Name,
-					TotalBytes:  total,
-					FreeBytes:   free,
-					UsedBytes:   used,
-					UsedPercent: usedPct,
-				})
-			}
-		}
-	}
 
 	return MonitorSnapshot{
 		AccessTier:  accessTier,

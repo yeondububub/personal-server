@@ -428,7 +428,17 @@ function attachHlsPlayback(playlistUrl: string): void {
     })
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       el.playbackRate = playbackRate.value
+      syncDuration()
+      updateBufferedRanges()
       void el.play().catch(() => undefined)
+    })
+    hls.on(Hls.Events.BUFFER_APPENDED, () => {
+      syncDuration()
+      updateBufferedRanges()
+    })
+    hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      syncDuration()
+      updateBufferedRanges()
     })
     hls.loadSource(playlistUrl)
     hls.attachMedia(el)
@@ -951,6 +961,7 @@ function handleVideoTimeUpdate(): void {
   const raw = Number.isFinite(el.currentTime) ? el.currentTime : 0
   const offset = mediaInfo.value?.playbackMode === 'hls' ? hlsOffsetSec.value : 0
   currentTime.value = offset + raw
+  updateBufferedRanges()
 }
 
 function handleVideoLoadedMetadata(): void {
@@ -1176,7 +1187,13 @@ function handlePlaybackRateSelect(ev: Event): void {
           "
           @waiting="isBuffering = true"
           @playing="isBuffering = false"
-          @canplay="isBuffering = false"
+          @canplay="
+            () => {
+              isBuffering = false
+              updateBufferedRanges()
+            }
+          "
+          @seeked="updateBufferedRanges"
           @timeupdate="handleVideoTimeUpdate"
           @durationchange="handleVideoLoadedMetadata"
           @loadedmetadata="handleVideoLoadedMetadata"
