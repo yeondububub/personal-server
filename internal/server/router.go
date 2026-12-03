@@ -19,6 +19,7 @@ import (
 	"personal-server/internal/media"
 	"personal-server/internal/monitor"
 	"personal-server/internal/mounts"
+	"personal-server/internal/notifications"
 	"personal-server/internal/settings"
 	"personal-server/internal/share"
 	"personal-server/internal/storage"
@@ -38,9 +39,10 @@ type Dependencies struct {
 	Monitor  *monitor.Service
 	Terminal *terminal.Handler
 	Docker   *docker.Service
-	Settings *settings.Service
-	Storage  *storage.Service
-	WebDist  fs.FS
+	Settings      *settings.Service
+	Storage       *storage.Service
+	Notifications *notifications.Service
+	WebDist       fs.FS
 	Started  time.Time
 }
 
@@ -100,6 +102,9 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 			}
 			if deps.Storage != nil {
 				authed.Mount("/storage", deps.Storage.Routes())
+			}
+			if deps.Notifications != nil {
+				authed.Mount("/notifications", deps.Notifications.Routes())
 			}
 			authed.Get("/system/summary", handleSystemSummary(deps, accessTier))
 

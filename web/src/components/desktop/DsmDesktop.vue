@@ -223,9 +223,9 @@ const txSparkline = computed<string>(() =>
       @toggle-widget="handleToggleWidget"
     />
 
-    <main class="relative flex-1 overflow-hidden pt-[38px]">
+    <main class="relative flex-1 overflow-hidden pt-[41px]">
       <!-- Synology DSM 7 Left-aligned Vertical-first Desktop Icon Grid -->
-      <div class="inline-grid h-full max-w-[calc(100%-324px)] grid-flow-col auto-cols-[102px] grid-rows-[repeat(auto-fill,114px)] content-start gap-x-1.5 gap-y-1 p-3.5">
+      <div class="inline-grid h-full max-w-[calc(100%-356px)] grid-flow-col auto-cols-[102px] grid-rows-[repeat(auto-fill,114px)] content-start gap-x-1.5 gap-y-1 p-3.5">
         <button
           v-for="app in DESKTOP_APPS.filter((a) => a.showOnDesktop)"
           :key="app.id"
@@ -252,54 +252,54 @@ const txSparkline = computed<string>(() =>
       <!-- Official Synology DSM 7 Dark-Framed White Widget Container -->
       <aside
         v-if="snapshot && widgetOpen"
-        class="pointer-events-auto absolute top-[52px] right-4 hidden w-[306px] flex-col overflow-hidden rounded-[4px] border border-white/15 bg-[#3c4551]/92 p-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.45)] backdrop-blur-md md:flex"
+        class="pointer-events-auto absolute top-[55px] right-4 hidden w-[332px] flex-col overflow-hidden rounded-[5px] border border-white/15 bg-[#3c4551]/92 p-1.5 shadow-[0_16px_42px_rgba(0,0,0,0.45)] backdrop-blur-md md:flex"
       >
         <!-- Dark Widget Frame Header -->
-        <div class="flex items-center justify-between px-1.5 pt-0.5 pb-1.5 text-white/75">
+        <div class="flex items-center justify-between px-1.5 pt-0.5 pb-2 text-white/75">
           <button
             type="button"
-            class="flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
+            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
             title="설정"
             @click="desktopStore.openWindow({ title: '설정', payload: { kind: 'settings' } })"
           >
-            <Plus class="h-3.5 w-3.5" />
+            <Plus class="h-4 w-4" />
           </button>
           <div class="flex items-center gap-0.5">
             <button
               type="button"
-              class="flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
+              class="flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
               title="위젯 숨기기"
               @click="widgetOpen = false"
             >
-              <Minus class="h-3 w-3" />
+              <Minus class="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              class="flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
+              class="flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
               title="닫기"
               @click="widgetOpen = false"
             >
-              <X class="h-3 w-3" />
+              <X class="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
 
         <!-- Stacked White Widget Cards -->
-        <div class="flex max-h-[calc(100vh-110px)] flex-col gap-1.5 overflow-y-auto">
+        <div class="flex max-h-[calc(100vh-120px)] flex-col gap-2 overflow-y-auto">
           <!-- Card 1: System Health -->
-          <div class="rounded-[3px] bg-white px-3.5 py-3 text-[#333f4d] shadow-xs">
-            <div class="flex items-center gap-1.5 text-[12px] font-semibold text-[#2b3643]">
-              <span class="flex h-4 w-4 items-center justify-center rounded-full bg-[#0086e5] text-white">
-                <Info class="h-2.5 w-2.5" />
+          <div class="rounded-[4px] bg-white px-4 py-3.5 text-[#333f4d] shadow-xs">
+            <div class="flex items-center gap-2 text-[13px] font-semibold text-[#2b3643]">
+              <span class="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-[#0086e5] text-white">
+                <Info class="h-3 w-3" />
               </span>
               <span>시스템 상태</span>
             </div>
 
-            <div class="mt-2.5 flex items-center gap-3">
-              <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3ec253] text-white shadow-xs">
+            <div class="mt-3 flex items-center gap-3.5">
+              <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#3ec253] text-white shadow-xs">
                 <svg
                   viewBox="0 0 20 20"
-                  class="h-6 w-6"
+                  class="h-6.5 w-6.5"
                   fill="none"
                   stroke="currentColor"
                   stroke-width="2.4"
@@ -310,12 +310,12 @@ const txSparkline = computed<string>(() =>
                 </svg>
               </div>
               <div class="min-w-0">
-                <div class="text-[17px] leading-tight font-semibold text-[#2fb344]">정상</div>
-                <div class="mt-0.5 text-[11px] text-[#5a6776]">서버가 정상적으로 작동하고 있습니다.</div>
+                <div class="text-[19px] leading-tight font-semibold text-[#2fb344]">정상</div>
+                <div class="mt-0.5 text-[12px] text-[#5a6776]">서버가 정상적으로 작동하고 있습니다.</div>
               </div>
             </div>
 
-            <div class="mt-3 space-y-1 border-t border-[#eef2f6] pt-2.5 text-[11.5px]">
+            <div class="mt-3.5 space-y-1.5 border-t border-[#eef2f6] pt-3 text-[12.5px]">
               <div class="flex items-center justify-between gap-2">
                 <span class="font-medium text-[#5a6776]">서버 이름</span>
                 <span class="truncate font-mono text-[#2b3643]">{{ snapshot.hostname || settingsStore.siteTitle }}</span>
@@ -334,58 +334,58 @@ const txSparkline = computed<string>(() =>
           <!-- Card 2: Resource Monitor with Live Network Sparkline -->
           <button
             type="button"
-            class="w-full cursor-pointer rounded-[3px] bg-white px-3.5 py-3 text-left text-[#333f4d] shadow-xs transition hover:bg-[#fafcff]"
+            class="w-full cursor-pointer rounded-[4px] bg-white px-4 py-3.5 text-left text-[#333f4d] shadow-xs transition hover:bg-[#fafcff]"
             @click="desktopStore.openWindow({ title: '리소스 모니터', payload: { kind: 'monitor' } })"
           >
-            <div class="mb-2.5 flex items-center justify-between">
-              <div class="flex items-center gap-1.5 text-[12px] font-semibold text-[#2b3643]">
-                <span class="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#3c4551] text-white">
-                  <Activity class="h-2.5 w-2.5" />
+            <div class="mb-3 flex items-center justify-between">
+              <div class="flex items-center gap-2 text-[13px] font-semibold text-[#2b3643]">
+                <span class="flex h-4.5 w-4.5 items-center justify-center rounded-[3px] bg-[#3c4551] text-white">
+                  <Activity class="h-3 w-3" />
                 </span>
                 <span>리소스 모니터</span>
               </div>
-              <span class="text-[10.5px] font-medium text-[#0086e5]">열기</span>
+              <span class="text-[11.5px] font-medium text-[#0086e5]">열기</span>
             </div>
 
-            <div class="space-y-2 text-[11px]">
-              <div class="flex items-center gap-2">
-                <span class="w-10 shrink-0 font-semibold text-[#5a6776]">CPU</span>
-                <div class="h-1.5 flex-1 overflow-hidden rounded-[2px] bg-[#e6ebf1]">
+            <div class="space-y-2.5 text-[12px]">
+              <div class="flex items-center gap-2.5">
+                <span class="w-11 shrink-0 font-semibold text-[#5a6776]">CPU</span>
+                <div class="h-2 flex-1 overflow-hidden rounded-[2px] bg-[#e6ebf1]">
                   <div
                     class="h-full transition-all duration-300"
                     :class="clampPercent(snapshot.cpuTotalPercent) >= 85 ? 'bg-[#e0314b]' : 'bg-[#0086e5]'"
                     :style="{ width: `${clampPercent(snapshot.cpuTotalPercent)}%` }"
                   />
                 </div>
-                <span class="w-9 shrink-0 text-right font-mono tabular-nums text-[#333f4d]">
+                <span class="w-10 shrink-0 text-right font-mono tabular-nums text-[#333f4d]">
                   {{ Math.round(clampPercent(snapshot.cpuTotalPercent)) }}%
                 </span>
               </div>
 
-              <div class="flex items-center gap-2">
-                <span class="w-10 shrink-0 font-semibold text-[#5a6776]">RAM</span>
-                <div class="h-1.5 flex-1 overflow-hidden rounded-[2px] bg-[#e6ebf1]">
+              <div class="flex items-center gap-2.5">
+                <span class="w-11 shrink-0 font-semibold text-[#5a6776]">RAM</span>
+                <div class="h-2 flex-1 overflow-hidden rounded-[2px] bg-[#e6ebf1]">
                   <div
                     class="h-full transition-all duration-300"
                     :class="clampPercent(snapshot.memUsedPercent) >= 85 ? 'bg-[#f59e0b]' : 'bg-[#0086e5]'"
                     :style="{ width: `${clampPercent(snapshot.memUsedPercent)}%` }"
                   />
                 </div>
-                <span class="w-9 shrink-0 text-right font-mono tabular-nums text-[#333f4d]">
+                <span class="w-10 shrink-0 text-right font-mono tabular-nums text-[#333f4d]">
                   {{ Math.round(clampPercent(snapshot.memUsedPercent)) }}%
                 </span>
               </div>
 
-              <div class="flex items-center justify-between pt-0.5 text-[10.5px] tabular-nums">
+              <div class="flex items-center justify-between pt-0.5 text-[11.5px] tabular-nums">
                 <span class="font-semibold text-[#5a6776]">네트워크</span>
-                <div class="flex items-center gap-2.5 font-mono">
+                <div class="flex items-center gap-3 font-mono">
                   <span class="text-[#0086e5]">↓ {{ formatNetSpeed(snapshot.netRxBytesPerSec) }}</span>
                   <span class="text-[#2fb344]">↑ {{ formatNetSpeed(snapshot.netTxBytesPerSec) }}</span>
                 </div>
               </div>
 
               <!-- DSM 7 Mini Live Sparkline Chart -->
-              <div class="mt-1 h-[58px] w-full overflow-hidden rounded-[2px] border border-[#e5e9ef] bg-[#fafbfc]">
+              <div class="mt-1 h-[72px] w-full overflow-hidden rounded-[3px] border border-[#e5e9ef] bg-[#fafbfc]">
                 <svg viewBox="0 0 220 56" preserveAspectRatio="none" class="h-full w-full">
                   <line x1="0" y1="14" x2="220" y2="14" stroke="#edf1f5" stroke-width="1" />
                   <line x1="0" y1="28" x2="220" y2="28" stroke="#edf1f5" stroke-width="1" />
@@ -395,7 +395,7 @@ const txSparkline = computed<string>(() =>
                     :points="rxSparkline"
                     fill="none"
                     stroke="#0086e5"
-                    stroke-width="1.5"
+                    stroke-width="1.6"
                     stroke-linejoin="round"
                   />
                   <polyline
@@ -403,7 +403,7 @@ const txSparkline = computed<string>(() =>
                     :points="txSparkline"
                     fill="none"
                     stroke="#2fb344"
-                    stroke-width="1.5"
+                    stroke-width="1.6"
                     stroke-linejoin="round"
                   />
                 </svg>
@@ -414,20 +414,20 @@ const txSparkline = computed<string>(() =>
           <!-- Card 3: Storage -->
           <button
             type="button"
-            class="w-full cursor-pointer rounded-[3px] bg-white px-3.5 py-3 text-left text-[#333f4d] shadow-xs transition hover:bg-[#fafcff]"
+            class="w-full cursor-pointer rounded-[4px] bg-white px-4 py-3.5 text-left text-[#333f4d] shadow-xs transition hover:bg-[#fafcff]"
             @click="desktopStore.openWindow({ title: '저장소 관리자', payload: { kind: 'storage-manager' } })"
           >
-            <div class="mb-2 flex items-center justify-between">
-              <div class="flex items-center gap-1.5 text-[12px] font-semibold text-[#2b3643]">
-                <span class="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#0ea5a0] text-white">
-                  <HardDrive class="h-2.5 w-2.5" />
+            <div class="mb-2.5 flex items-center justify-between">
+              <div class="flex items-center gap-2 text-[13px] font-semibold text-[#2b3643]">
+                <span class="flex h-4.5 w-4.5 items-center justify-center rounded-[3px] bg-[#0ea5a0] text-white">
+                  <HardDrive class="h-3 w-3" />
                 </span>
                 <span>스토리지</span>
               </div>
-              <span class="text-[10.5px] font-medium text-[#0086e5]">관리</span>
+              <span class="text-[11.5px] font-medium text-[#0086e5]">관리</span>
             </div>
 
-            <div class="space-y-2 text-[11px]">
+            <div class="space-y-2.5 text-[12px]">
               <div v-for="disk in snapshot.disks" :key="disk.id">
                 <div class="flex items-center justify-between gap-2">
                   <span class="truncate font-medium text-[#333f4d]">{{ disk.name }}</span>
@@ -435,14 +435,14 @@ const txSparkline = computed<string>(() =>
                     {{ diskUsagePercent(disk.totalBytes, disk.freeBytes) }}%
                   </span>
                 </div>
-                <div class="mt-0.5 mb-1 h-1.5 w-full overflow-hidden rounded-[2px] bg-[#e6ebf1]">
+                <div class="mt-1 mb-1 h-2 w-full overflow-hidden rounded-[2px] bg-[#e6ebf1]">
                   <div
                     class="h-full transition-all"
                     :class="diskUsagePercent(disk.totalBytes, disk.freeBytes) > 85 ? 'bg-[#f59e0b]' : 'bg-[#0086e5]'"
                     :style="{ width: `${diskUsagePercent(disk.totalBytes, disk.freeBytes)}%` }"
                   />
                 </div>
-                <div class="text-[10px] tabular-nums text-[#7f8c9a]">
+                <div class="text-[11px] tabular-nums text-[#7f8c9a]">
                   {{ formatBytes(diskUsedBytes(disk.totalBytes, disk.freeBytes)) }} / {{ formatBytes(disk.totalBytes) }}
                 </div>
               </div>

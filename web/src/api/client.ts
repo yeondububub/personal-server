@@ -26,6 +26,7 @@ import {
   parseMonitorSnapshot,
   parseMountRoots,
   parseMountsList,
+  parseNotificationsResult,
   parsePublicShare,
   parseSharesList,
   parseSmartDetail,
@@ -60,6 +61,7 @@ import {
   type MonitorSnapshot,
   type MountInfo,
   type MountRoot,
+  type NotificationsResult,
   type PublicShareState,
   type ShareItem,
   type SharesListResult,
@@ -532,6 +534,27 @@ export const api = {
     const qs = new URLSearchParams({ device })
     const raw = await requestJSON(`/api/storage/smart?${qs.toString()}`)
     return parseSmartDetail(raw)
+  },
+
+  async fetchNotifications(): Promise<NotificationsResult> {
+    const raw = await requestJSON('/api/notifications')
+    return parseNotificationsResult(raw)
+  },
+
+  async markAllNotificationsRead(): Promise<void> {
+    await requestJSON('/api/notifications/read-all', { method: 'POST' })
+  },
+
+  async markNotificationRead(id: number): Promise<void> {
+    await requestJSON(`/api/notifications/${encodeURIComponent(String(id))}/read`, { method: 'POST' })
+  },
+
+  async deleteNotification(id: number): Promise<void> {
+    await requestJSON(`/api/notifications/${encodeURIComponent(String(id))}`, { method: 'DELETE' })
+  },
+
+  async clearNotifications(): Promise<void> {
+    await requestJSON('/api/notifications', { method: 'DELETE' })
   },
 
   monitorWsUrl(): string {

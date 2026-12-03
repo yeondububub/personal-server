@@ -6,7 +6,7 @@ import DsmAppIcon from './DsmAppIcon.vue'
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
-const TOPBAR_HEIGHT = 38
+const TOPBAR_HEIGHT = 41
 const MIN_WIDTH = 380
 const MIN_HEIGHT = 280
 

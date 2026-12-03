@@ -21,6 +21,7 @@ import (
 	"personal-server/internal/media"
 	"personal-server/internal/monitor"
 	"personal-server/internal/mounts"
+	"personal-server/internal/notifications"
 	"personal-server/internal/server"
 	"personal-server/internal/settings"
 	"personal-server/internal/share"
@@ -78,6 +79,7 @@ func main() {
 		log.Fatalf("init settings service: %v", err)
 	}
 	storageSvc := storage.NewService()
+	notifSvc := notifications.NewService(conn, monitorSvc)
 
 	webFS, err := personalserver.WebDistFS()
 	if err != nil {
@@ -102,9 +104,10 @@ func main() {
 		Monitor:  monitorSvc,
 		Terminal: terminalHandler,
 		Docker:   dockerSvc,
-		Settings: settingsSvc,
-		Storage:  storageSvc,
-		WebDist:  webFS,
+		Settings:      settingsSvc,
+		Storage:       storageSvc,
+		Notifications: notifSvc,
+		WebDist:       webFS,
 		Started:  started,
 	}
 

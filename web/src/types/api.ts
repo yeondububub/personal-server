@@ -152,6 +152,24 @@ export interface SmartDetail {
   readonly attributes: readonly SmartAttribute[]
 }
 
+export type NotificationLevel = 'info' | 'warning' | 'critical'
+export type NotificationCategory = 'system' | 'security' | 'storage'
+
+export interface NotificationItem {
+  readonly id: number
+  readonly level: NotificationLevel
+  readonly category: NotificationCategory
+  readonly title: string
+  readonly message: string
+  readonly read: boolean
+  readonly createdAt: number
+}
+
+export interface NotificationsResult {
+  readonly notifications: readonly NotificationItem[]
+  readonly unreadCount: number
+}
+
 export interface MountRoot {
   readonly id: string
   readonly name: string
@@ -782,6 +800,37 @@ export function parseSmartDetail(payload: unknown): SmartDetail {
     powerCycles: readNullableNumber(payload, 'powerCycles'),
     percentageUsed: readNullableNumber(payload, 'percentageUsed'),
     attributes,
+  }
+}
+
+export function parseNotificationsResult(payload: unknown): NotificationsResult {
+  if (!isRecord(payload)) {
+    return { notifications: [], unreadCount: 0 }
+  }
+  const items: NotificationItem[] = []
+  if (Array.isArray(payload.notifications)) {
+    for (const raw of payload.notifications) {
+      if (!isRecord(raw)) continue
+      const rawLevel = readString(raw, 'level', 'info')
+      const level: NotificationLevel =
+        rawLevel === 'critical' || rawLevel === 'warning' ? rawLevel : 'info'
+      const rawCat = readString(raw, 'category', 'system')
+      const category: NotificationCategory =
+        rawCat === 'security' || rawCat === 'storage' ? rawCat : 'system'
+      items.push({
+        id: readNumber(raw, 'id'),
+        level,
+        category,
+        title: readString(raw, 'title'),
+        message: readString(raw, 'message'),
+        read: readBoolean(raw, 'read'),
+        createdAt: readNumber(raw, 'createdAt'),
+      })
+    }
+  }
+  return {
+    notifications: items,
+    unreadCount: readNumber(payload, 'unreadCount'),
   }
 }
 

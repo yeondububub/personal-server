@@ -113,6 +113,20 @@ CREATE TABLE IF NOT EXISTS login_history (
 );
 
 CREATE INDEX IF NOT EXISTS idx_login_history_created ON login_history(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS notifications (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	dedupe_key TEXT NOT NULL DEFAULT '',
+	level TEXT NOT NULL DEFAULT 'info',
+	category TEXT NOT NULL DEFAULT 'system',
+	title TEXT NOT NULL,
+	message TEXT NOT NULL DEFAULT '',
+	read INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_dedupe ON notifications(dedupe_key) WHERE dedupe_key != '';
 `
 	if _, err := conn.Exec(schema); err != nil {
 		return fmt.Errorf("migrate sqlite schema: %w", err)
