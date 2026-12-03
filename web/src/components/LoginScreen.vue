@@ -53,20 +53,21 @@ function handleBackToCredentials(): void {
 </script>
 
 <template>
-  <div class="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#0b3b6e] p-4">
+  <div class="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#071e3d] p-4">
     <DsmWallpaper
       :theme="settingsStore.wallpaperPreset"
       :custom-url="settingsStore.wallpaperMode === 'custom' ? settingsStore.customWallpaperUrl : null"
     />
 
+    <!-- Synology DSM 7 Signature Clean White Login Card -->
     <div
-      class="relative z-10 w-[360px] max-w-full rounded-[8px] border border-white/60 bg-white/95 p-8 text-slate-800 shadow-[0_20px_50px_rgba(0,0,0,0.35)]"
+      class="relative z-10 w-[372px] max-w-full rounded-[8px] border border-white/60 bg-white/95 p-8 text-[#1f2937] shadow-[0_24px_64px_rgba(0,0,0,0.38)] backdrop-blur-xl"
     >
       <div class="mb-6">
-        <h1 class="text-[20px] leading-tight font-semibold tracking-tight text-[#1e293b]">
+        <h1 class="text-[21px] leading-tight font-bold tracking-tight text-[#111827]">
           {{ settingsStore.siteTitle }}
         </h1>
-        <p class="mt-1 text-[12px] text-[#64748b]">
+        <p class="mt-1 text-[12.5px] text-[#6b7280]">
           {{ totpStep ? '2단계 인증 코드 입력' : '계정에 로그인' }}
         </p>
       </div>
@@ -74,35 +75,35 @@ function handleBackToCredentials(): void {
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <template v-if="!totpStep">
           <div>
-            <label class="mb-1.5 block text-[12px] font-medium text-[#475569]">계정</label>
+            <label class="mb-1.5 block text-[12px] font-medium text-[#4b5563]">계정</label>
             <input
               v-model="username"
               type="text"
               autocomplete="username"
-              class="dsm-input !h-9 w-full !text-[13px]"
+              class="dsm-input !h-9.5 w-full !text-[13px]"
               placeholder="사용자 아이디"
             />
           </div>
 
           <div>
-            <label class="mb-1.5 block text-[12px] font-medium text-[#475569]">비밀번호</label>
+            <label class="mb-1.5 block text-[12px] font-medium text-[#4b5563]">비밀번호</label>
             <input
               v-model="password"
               type="password"
               autocomplete="current-password"
-              class="dsm-input !h-9 w-full !text-[13px]"
+              class="dsm-input !h-9.5 w-full !text-[13px]"
               placeholder="비밀번호"
             />
           </div>
         </template>
 
         <template v-else>
-          <div class="rounded-[4px] border border-[#dbeafe] bg-[#eff6ff] px-3 py-2 text-[12px] text-[#1e40af]">
+          <div class="rounded-[5px] border border-[#b6dcfb] bg-[#e8f4fd] px-3 py-2 text-[12px] text-[#005fa8]">
             인증 앱(Google Authenticator 등)에 표시된 6자리 코드를 입력하세요.
           </div>
 
           <div>
-            <label class="mb-1.5 block text-[12px] font-medium text-[#475569]">인증 코드 (OTP)</label>
+            <label class="mb-1.5 block text-[12px] font-medium text-[#4b5563]">인증 코드 (OTP)</label>
             <input
               ref="totpInputRef"
               v-model="totpCode"
@@ -118,7 +119,7 @@ function handleBackToCredentials(): void {
 
         <div
           v-if="errorMessage"
-          class="rounded-[4px] border border-[#f5c2c7] bg-[#fff5f5] px-3 py-2 text-[12px] font-medium text-[#c81e3a]"
+          class="rounded-[5px] border border-[#f5c2c7] bg-[#fff5f5] px-3 py-2 text-[12px] font-medium text-[#cf223c]"
         >
           {{ errorMessage }}
         </div>
@@ -126,7 +127,7 @@ function handleBackToCredentials(): void {
         <button
           type="submit"
           :disabled="submitting"
-          class="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-[4px] bg-[#0572ec] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#005ec4] disabled:cursor-not-allowed disabled:opacity-55"
+          class="flex h-9.5 w-full cursor-pointer items-center justify-center gap-2 rounded-[5px] bg-[#0086e5] px-4 text-[13px] font-semibold text-white shadow-[0_2px_8px_rgba(0,134,229,0.28)] transition-colors hover:bg-[#0072c6] disabled:cursor-not-allowed disabled:opacity-55"
         >
           <span>{{ submitting ? '확인 중...' : totpStep ? '인증 완료' : '로그인' }}</span>
           <svg
@@ -146,7 +147,7 @@ function handleBackToCredentials(): void {
         <button
           v-if="totpStep"
           type="button"
-          class="w-full cursor-pointer text-center text-[12px] text-[#64748b] hover:text-[#1e293b]"
+          class="w-full cursor-pointer text-center text-[12px] text-[#6b7280] hover:text-[#111827]"
           @click="handleBackToCredentials"
         >
           다른 계정으로 로그인
@@ -155,7 +156,7 @@ function handleBackToCredentials(): void {
     </div>
 
     <div class="pointer-events-none absolute bottom-5 left-6 z-10 select-none text-[12px] text-white/80">
-      <div class="font-semibold tracking-tight text-white/90">Personal NAS</div>
+      <div class="font-semibold tracking-tight text-white/92">{{ settingsStore.siteTitle }}</div>
     </div>
   </div>
 </template>

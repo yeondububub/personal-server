@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { Lock } from 'lucide-vue-next'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Activity, HardDrive, Info, Lock, Minus, Plus, X } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
@@ -25,6 +25,13 @@ import WebTerminalApp from '../../apps/terminal/WebTerminalApp.vue'
 import ShareManagerApp from '../../apps/shares/ShareManagerApp.vue'
 import SettingsApp from '../../apps/settings/SettingsApp.vue'
 
+interface NetPoint {
+  readonly rxKBps: number
+  readonly txKBps: number
+}
+
+const MAX_NET_POINTS = 20
+
 const authStore = useAuthStore()
 const desktopStore = useDesktopStore()
 const mountsStore = useMountsStore()
@@ -32,6 +39,7 @@ const settingsStore = useSettingsStore()
 
 const widgetOpen = ref(true)
 const snapshot = ref<MonitorSnapshot | null>(null)
+const netHistory = ref<readonly NetPoint[]>([])
 const toastMessage = ref('')
 let snapshotTimer: ReturnType<typeof setInterval> | null = null
 let toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -50,7 +58,15 @@ function showToast(msg: string): void {
 
 async function refreshSnapshot(): Promise<void> {
   try {
-    snapshot.value = await api.fetchMonitorSnapshot()
+    const snap = await api.fetchMonitorSnapshot()
+    snapshot.value = snap
+    const nextPoint: NetPoint = {
+      rxKBps: Math.max(0, snap.netRxBytesPerSec / 1024),
+      txKBps: Math.max(0, snap.netTxBytesPerSec / 1024),
+    }
+    const combined = [...netHistory.value, nextPoint]
+    netHistory.value =
+      combined.length > MAX_NET_POINTS ? combined.slice(combined.length - MAX_NET_POINTS) : combined
   } catch {
     return
   }
@@ -60,7 +76,7 @@ onMounted(() => {
   void refreshSnapshot()
   snapshotTimer = setInterval(() => {
     void refreshSnapshot()
-  }, 4000)
+  }, 3000)
 })
 
 watch(
@@ -124,12 +140,6 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value))
 }
 
-function metricBarClass(percent: number, defaultClass: string): string {
-  if (percent >= 90) return 'bg-[#f43f5e]'
-  if (percent >= 75) return 'bg-[#f59e0b]'
-  return defaultClass
-}
-
 function diskUsagePercent(total: number, free: number): number {
   if (total <= 0) return 0
   return Math.min(100, Math.max(0, Math.round(((total - free) / total) * 100)))
@@ -138,10 +148,70 @@ function diskUsagePercent(total: number, free: number): number {
 function diskUsedBytes(total: number, free: number): number {
   return Math.max(0, total - free)
 }
+
+function formatNetSpeed(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 KB/s'
+  const kbps = bytesPerSec / 1024
+  if (kbps >= 1024) {
+    return `${(kbps / 1024).toFixed(2)} MB/s`
+  }
+  return `${kbps.toFixed(1)} KB/s`
+}
+
+const netMaxKBps = computed<number>(() => {
+  let maxVal = 10
+  for (const pt of netHistory.value) {
+    if (pt.rxKBps > maxVal) maxVal = pt.rxKBps
+    if (pt.txKBps > maxVal) maxVal = pt.txKBps
+  }
+  return maxVal * 1.15
+})
+
+function buildSparkline(values: readonly number[], maxVal: number, width: number, height: number): string {
+  if (values.length === 0) return ''
+  const safeMax = maxVal > 0 ? maxVal : 1
+  const pad = 2
+  const usableW = width - pad * 2
+  const usableH = height - pad * 2
+  const stepX = MAX_NET_POINTS > 1 ? usableW / (MAX_NET_POINTS - 1) : usableW
+  const startOffset = MAX_NET_POINTS - values.length
+
+  if (values.length === 1) {
+    const v = values[0] ?? 0
+    const y = height - pad - Math.min(1, Math.max(0, v / safeMax)) * usableH
+    return `${pad.toFixed(1)},${y.toFixed(1)} ${(width - pad).toFixed(1)},${y.toFixed(1)}`
+  }
+
+  return values
+    .map((v, idx) => {
+      const x = pad + (startOffset + idx) * stepX
+      const y = height - pad - Math.min(1, Math.max(0, v / safeMax)) * usableH
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+}
+
+const rxSparkline = computed<string>(() =>
+  buildSparkline(
+    netHistory.value.map((p) => p.rxKBps),
+    netMaxKBps.value,
+    220,
+    56,
+  ),
+)
+
+const txSparkline = computed<string>(() =>
+  buildSparkline(
+    netHistory.value.map((p) => p.txKBps),
+    netMaxKBps.value,
+    220,
+    56,
+  ),
+)
 </script>
 
 <template>
-  <div class="relative flex h-full w-full flex-col overflow-hidden bg-[#0b3b6e]">
+  <div class="relative flex h-full w-full flex-col overflow-hidden bg-[#061325]">
     <DsmWallpaper
       :theme="settingsStore.wallpaperPreset"
       :custom-url="settingsStore.wallpaperMode === 'custom' ? settingsStore.customWallpaperUrl : null"
@@ -153,122 +223,231 @@ function diskUsedBytes(total: number, free: number): number {
       @toggle-widget="handleToggleWidget"
     />
 
-    <main class="relative flex-1 overflow-hidden">
-      <div class="grid w-[112px] grid-cols-1 gap-2 p-3">
+    <main class="relative flex-1 overflow-hidden pt-[38px]">
+      <!-- Synology DSM 7 Left-aligned Vertical-first Desktop Icon Grid -->
+      <div class="inline-grid h-full max-w-[calc(100%-324px)] grid-flow-col auto-cols-[102px] grid-rows-[repeat(auto-fill,114px)] content-start gap-x-1.5 gap-y-1 p-3.5">
         <button
           v-for="app in DESKTOP_APPS.filter((a) => a.showOnDesktop)"
           :key="app.id"
           type="button"
-          class="flex cursor-pointer flex-col items-center gap-1.5 rounded-[6px] px-1 py-2 transition-colors hover:bg-white/14 active:bg-white/22"
+          class="group flex min-h-[106px] w-[96px] cursor-pointer flex-col items-center justify-start gap-1.5 rounded-[6px] border border-transparent px-1.5 pt-2 pb-2.5 transition-colors hover:border-white/20 hover:bg-white/14 active:bg-white/22"
           @click="handleLaunchApp(app)"
         >
-          <div class="relative">
+          <div class="relative shrink-0 transition-transform duration-150 group-hover:scale-105">
             <DsmAppIcon :app-id="app.id" size="lg" />
             <div
               v-if="app.requiresPrivate && authStore.accessTier === 'public'"
-              class="absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-white/25 bg-[#1e293b] text-amber-300 shadow-sm"
+              class="absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-white/70 bg-[#1e293b] text-amber-300 shadow-sm"
               title="Tailscale 내부망 전용"
             >
               <Lock class="h-2.5 w-2.5" />
             </div>
           </div>
-          <span class="dsm-icon-label break-keep line-clamp-2 text-center text-[12px] leading-tight font-medium text-white">
+          <span class="dsm-icon-label w-full break-keep text-center text-[11.5px] leading-[1.35] font-medium text-white">
             {{ app.title }}
           </span>
         </button>
       </div>
 
+      <!-- Official Synology DSM 7 Dark-Framed White Widget Container -->
       <aside
         v-if="snapshot && widgetOpen"
-        class="pointer-events-auto absolute top-3.5 right-3.5 hidden w-[272px] overflow-hidden rounded-[8px] border border-white/14 bg-[#141e2b]/72 text-white shadow-xl backdrop-blur-md md:block"
+        class="pointer-events-auto absolute top-[52px] right-4 hidden w-[306px] flex-col overflow-hidden rounded-[4px] border border-white/15 bg-[#3c4551]/92 p-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.45)] backdrop-blur-md md:flex"
       >
-        <div class="border-b border-white/10 px-3.5 py-3">
-          <div class="text-[12px] font-semibold text-white/95">시스템 상태</div>
-          <div class="mt-2 flex items-center gap-2">
-            <svg
-              viewBox="0 0 16 16"
-              class="h-4 w-4 shrink-0 text-[#34d399]"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+        <!-- Dark Widget Frame Header -->
+        <div class="flex items-center justify-between px-1.5 pt-0.5 pb-1.5 text-white/75">
+          <button
+            type="button"
+            class="flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
+            title="설정"
+            @click="desktopStore.openWindow({ title: '설정', payload: { kind: 'settings' } })"
+          >
+            <Plus class="h-3.5 w-3.5" />
+          </button>
+          <div class="flex items-center gap-0.5">
+            <button
+              type="button"
+              class="flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
+              title="위젯 숨기기"
+              @click="widgetOpen = false"
             >
-              <circle cx="8" cy="8" r="6" />
-              <path d="M5.5 8.2l1.8 1.8 3.4-3.6" />
-            </svg>
-            <span class="text-[12.5px] font-semibold text-[#34d399]">정상 작동 중</span>
-          </div>
-          <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-white/75">
-            <span>가동 {{ formatDuration(snapshot.uptimeSeconds) }}</span>
-            <span>·</span>
-            <span>{{ snapshot.os }} {{ snapshot.cpuPerCore.length }}코어</span>
-          </div>
-        </div>
-
-        <div class="space-y-2.5 border-b border-white/10 px-3.5 py-3">
-          <div class="text-[12px] font-semibold text-white/95">리소스 모니터</div>
-
-          <div>
-            <div class="mb-1 flex items-center justify-between text-[11.5px]">
-              <span class="font-medium text-white/90">CPU</span>
-              <span class="tabular-nums text-white/80">
-                {{ clampPercent(snapshot.cpuTotalPercent).toFixed(1) }}%
-              </span>
-            </div>
-            <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-              <div
-                class="h-full rounded-full transition-all duration-300"
-                :class="metricBarClass(clampPercent(snapshot.cpuTotalPercent), 'bg-[#2b88ff]')"
-                :style="{ width: `${clampPercent(snapshot.cpuTotalPercent)}%` }"
-              />
-            </div>
-          </div>
-
-          <div>
-            <div class="mb-0.5 flex items-center justify-between text-[11.5px]">
-              <span class="font-medium text-white/90">RAM</span>
-              <span class="tabular-nums text-white/80">
-                {{ clampPercent(snapshot.memUsedPercent).toFixed(1) }}%
-              </span>
-            </div>
-            <div class="mb-1 text-[10.5px] tabular-nums text-white/65">
-              {{ formatBytes(snapshot.memUsedBytes) }} / {{ formatBytes(snapshot.memTotalBytes) }}
-            </div>
-            <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-              <div
-                class="h-full rounded-full transition-all duration-300"
-                :class="metricBarClass(clampPercent(snapshot.memUsedPercent), 'bg-[#14b8a6]')"
-                :style="{ width: `${clampPercent(snapshot.memUsedPercent)}%` }"
-              />
-            </div>
+              <Minus class="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              class="flex h-5 w-5 cursor-pointer items-center justify-center rounded hover:bg-white/15 hover:text-white"
+              title="닫기"
+              @click="widgetOpen = false"
+            >
+              <X class="h-3 w-3" />
+            </button>
           </div>
         </div>
 
-        <div class="px-3.5 py-3">
-          <div class="mb-2.5 text-[12px] font-semibold text-white/95">스토리지</div>
-          <div class="space-y-2.5">
-            <div v-for="disk in snapshot.disks" :key="disk.id">
+        <!-- Stacked White Widget Cards -->
+        <div class="flex max-h-[calc(100vh-110px)] flex-col gap-1.5 overflow-y-auto">
+          <!-- Card 1: System Health -->
+          <div class="rounded-[3px] bg-white px-3.5 py-3 text-[#333f4d] shadow-xs">
+            <div class="flex items-center gap-1.5 text-[12px] font-semibold text-[#2b3643]">
+              <span class="flex h-4 w-4 items-center justify-center rounded-full bg-[#0086e5] text-white">
+                <Info class="h-2.5 w-2.5" />
+              </span>
+              <span>시스템 상태</span>
+            </div>
+
+            <div class="mt-2.5 flex items-center gap-3">
+              <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3ec253] text-white shadow-xs">
+                <svg
+                  viewBox="0 0 20 20"
+                  class="h-6 w-6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+                </svg>
+              </div>
+              <div class="min-w-0">
+                <div class="text-[17px] leading-tight font-semibold text-[#2fb344]">정상</div>
+                <div class="mt-0.5 text-[11px] text-[#5a6776]">서버가 정상적으로 작동하고 있습니다.</div>
+              </div>
+            </div>
+
+            <div class="mt-3 space-y-1 border-t border-[#eef2f6] pt-2.5 text-[11.5px]">
               <div class="flex items-center justify-between gap-2">
-                <span class="truncate text-[11.5px] font-medium text-white/90">{{ disk.name }}</span>
-                <span class="shrink-0 text-[11px] tabular-nums text-white/75">
-                  {{ diskUsagePercent(disk.totalBytes, disk.freeBytes) }}%
+                <span class="font-medium text-[#5a6776]">서버 이름</span>
+                <span class="truncate font-mono text-[#2b3643]">{{ snapshot.hostname || settingsStore.siteTitle }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium text-[#5a6776]">시스템</span>
+                <span class="font-mono text-[#2b3643]">{{ snapshot.os }} · {{ snapshot.cpuPerCore.length }}코어</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium text-[#5a6776]">가동 시간</span>
+                <span class="font-mono tabular-nums text-[#2b3643]">{{ formatDuration(snapshot.uptimeSeconds) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Resource Monitor with Live Network Sparkline -->
+          <button
+            type="button"
+            class="w-full cursor-pointer rounded-[3px] bg-white px-3.5 py-3 text-left text-[#333f4d] shadow-xs transition hover:bg-[#fafcff]"
+            @click="desktopStore.openWindow({ title: '리소스 모니터', payload: { kind: 'monitor' } })"
+          >
+            <div class="mb-2.5 flex items-center justify-between">
+              <div class="flex items-center gap-1.5 text-[12px] font-semibold text-[#2b3643]">
+                <span class="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#3c4551] text-white">
+                  <Activity class="h-2.5 w-2.5" />
+                </span>
+                <span>리소스 모니터</span>
+              </div>
+              <span class="text-[10.5px] font-medium text-[#0086e5]">열기</span>
+            </div>
+
+            <div class="space-y-2 text-[11px]">
+              <div class="flex items-center gap-2">
+                <span class="w-10 shrink-0 font-semibold text-[#5a6776]">CPU</span>
+                <div class="h-1.5 flex-1 overflow-hidden rounded-[2px] bg-[#e6ebf1]">
+                  <div
+                    class="h-full transition-all duration-300"
+                    :class="clampPercent(snapshot.cpuTotalPercent) >= 85 ? 'bg-[#e0314b]' : 'bg-[#0086e5]'"
+                    :style="{ width: `${clampPercent(snapshot.cpuTotalPercent)}%` }"
+                  />
+                </div>
+                <span class="w-9 shrink-0 text-right font-mono tabular-nums text-[#333f4d]">
+                  {{ Math.round(clampPercent(snapshot.cpuTotalPercent)) }}%
                 </span>
               </div>
-              <div class="mt-0.5 mb-1 text-[10.5px] tabular-nums text-white/65">
-                {{ formatBytes(diskUsedBytes(disk.totalBytes, disk.freeBytes)) }} / {{ formatBytes(disk.totalBytes) }}
+
+              <div class="flex items-center gap-2">
+                <span class="w-10 shrink-0 font-semibold text-[#5a6776]">RAM</span>
+                <div class="h-1.5 flex-1 overflow-hidden rounded-[2px] bg-[#e6ebf1]">
+                  <div
+                    class="h-full transition-all duration-300"
+                    :class="clampPercent(snapshot.memUsedPercent) >= 85 ? 'bg-[#f59e0b]' : 'bg-[#0086e5]'"
+                    :style="{ width: `${clampPercent(snapshot.memUsedPercent)}%` }"
+                  />
+                </div>
+                <span class="w-9 shrink-0 text-right font-mono tabular-nums text-[#333f4d]">
+                  {{ Math.round(clampPercent(snapshot.memUsedPercent)) }}%
+                </span>
               </div>
-              <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-                <div
-                  class="h-full rounded-full transition-all"
-                  :class="
-                    diskUsagePercent(disk.totalBytes, disk.freeBytes) > 85 ? 'bg-[#f59e0b]' : 'bg-[#2b88ff]'
-                  "
-                  :style="{ width: `${diskUsagePercent(disk.totalBytes, disk.freeBytes)}%` }"
-                />
+
+              <div class="flex items-center justify-between pt-0.5 text-[10.5px] tabular-nums">
+                <span class="font-semibold text-[#5a6776]">네트워크</span>
+                <div class="flex items-center gap-2.5 font-mono">
+                  <span class="text-[#0086e5]">↓ {{ formatNetSpeed(snapshot.netRxBytesPerSec) }}</span>
+                  <span class="text-[#2fb344]">↑ {{ formatNetSpeed(snapshot.netTxBytesPerSec) }}</span>
+                </div>
+              </div>
+
+              <!-- DSM 7 Mini Live Sparkline Chart -->
+              <div class="mt-1 h-[58px] w-full overflow-hidden rounded-[2px] border border-[#e5e9ef] bg-[#fafbfc]">
+                <svg viewBox="0 0 220 56" preserveAspectRatio="none" class="h-full w-full">
+                  <line x1="0" y1="14" x2="220" y2="14" stroke="#edf1f5" stroke-width="1" />
+                  <line x1="0" y1="28" x2="220" y2="28" stroke="#edf1f5" stroke-width="1" />
+                  <line x1="0" y1="42" x2="220" y2="42" stroke="#edf1f5" stroke-width="1" />
+                  <polyline
+                    v-if="rxSparkline"
+                    :points="rxSparkline"
+                    fill="none"
+                    stroke="#0086e5"
+                    stroke-width="1.5"
+                    stroke-linejoin="round"
+                  />
+                  <polyline
+                    v-if="txSparkline"
+                    :points="txSparkline"
+                    fill="none"
+                    stroke="#2fb344"
+                    stroke-width="1.5"
+                    stroke-linejoin="round"
+                  />
+                </svg>
               </div>
             </div>
-          </div>
+          </button>
+
+          <!-- Card 3: Storage -->
+          <button
+            type="button"
+            class="w-full cursor-pointer rounded-[3px] bg-white px-3.5 py-3 text-left text-[#333f4d] shadow-xs transition hover:bg-[#fafcff]"
+            @click="desktopStore.openWindow({ title: '저장소 관리자', payload: { kind: 'storage-manager' } })"
+          >
+            <div class="mb-2 flex items-center justify-between">
+              <div class="flex items-center gap-1.5 text-[12px] font-semibold text-[#2b3643]">
+                <span class="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#0ea5a0] text-white">
+                  <HardDrive class="h-2.5 w-2.5" />
+                </span>
+                <span>스토리지</span>
+              </div>
+              <span class="text-[10.5px] font-medium text-[#0086e5]">관리</span>
+            </div>
+
+            <div class="space-y-2 text-[11px]">
+              <div v-for="disk in snapshot.disks" :key="disk.id">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="truncate font-medium text-[#333f4d]">{{ disk.name }}</span>
+                  <span class="shrink-0 font-mono tabular-nums text-[#5a6776]">
+                    {{ diskUsagePercent(disk.totalBytes, disk.freeBytes) }}%
+                  </span>
+                </div>
+                <div class="mt-0.5 mb-1 h-1.5 w-full overflow-hidden rounded-[2px] bg-[#e6ebf1]">
+                  <div
+                    class="h-full transition-all"
+                    :class="diskUsagePercent(disk.totalBytes, disk.freeBytes) > 85 ? 'bg-[#f59e0b]' : 'bg-[#0086e5]'"
+                    :style="{ width: `${diskUsagePercent(disk.totalBytes, disk.freeBytes)}%` }"
+                  />
+                </div>
+                <div class="text-[10px] tabular-nums text-[#7f8c9a]">
+                  {{ formatBytes(diskUsedBytes(disk.totalBytes, disk.freeBytes)) }} / {{ formatBytes(disk.totalBytes) }}
+                </div>
+              </div>
+            </div>
+          </button>
         </div>
       </aside>
 
@@ -323,7 +502,7 @@ function diskUsedBytes(total: number, free: number): number {
 
       <div
         v-if="toastMessage"
-        class="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-[6px] border border-white/15 bg-[#1e293b] px-3.5 py-2 text-[12px] text-white shadow-lg"
+        class="fixed bottom-5 left-1/2 z-[150] -translate-x-1/2 rounded-[5px] border border-white/15 bg-[#232b36]/92 px-4 py-2 text-[12px] font-medium text-white shadow-xl backdrop-blur-md"
       >
         {{ toastMessage }}
       </div>

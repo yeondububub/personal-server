@@ -6,7 +6,7 @@ import DsmAppIcon from './DsmAppIcon.vue'
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
-const TOPBAR_HEIGHT = 36
+const TOPBAR_HEIGHT = 38
 const MIN_WIDTH = 380
 const MIN_HEIGHT = 280
 
@@ -155,34 +155,39 @@ function startResize(ev: PointerEvent, dir: ResizeDirection): void {
   <section
     v-show="!win.minimized"
     :style="windowStyle"
-    class="fixed flex flex-col border bg-white text-[#1e293b] transition-shadow"
+    class="fixed flex flex-col border bg-white text-[#333f4d] transition-shadow"
     :class="[
-      isMobile || win.maximized ? 'rounded-none' : 'rounded-[7px]',
+      isMobile || win.maximized ? 'rounded-none' : 'rounded-[5px]',
       isActive
-        ? 'border-slate-500/70 shadow-[0_22px_56px_rgba(0,0,0,0.38),0_2px_10px_rgba(0,0,0,0.18)]'
-        : 'border-slate-400/60 shadow-[0_18px_48px_rgba(0,0,0,0.32),0_2px_8px_rgba(0,0,0,0.14)]',
+        ? 'border-[#c6ced9] shadow-[0_18px_48px_rgba(0,0,0,0.34),0_2px_10px_rgba(0,0,0,0.14)]'
+        : 'border-[#d5dbe3] shadow-[0_12px_32px_rgba(0,0,0,0.22),0_2px_6px_rgba(0,0,0,0.08)]',
     ]"
     @pointerdown="desktopStore.focusWindow(win.id)"
   >
     <div
       class="flex h-full w-full flex-col overflow-hidden"
-      :class="isMobile || win.maximized ? 'rounded-none' : 'rounded-[6px]'"
+      :class="isMobile || win.maximized ? 'rounded-none' : 'rounded-[4px]'"
     >
       <div
-        class="flex h-[36px] shrink-0 select-none items-center justify-between border-b border-[#dce2ea] px-3"
-        :class="isActive ? 'bg-[#eef1f5]' : 'bg-[#f7f9fb]'"
+        class="flex h-[40px] shrink-0 select-none items-center justify-between border-b border-[#e8ecf0] px-3.5"
+        :class="isActive ? 'bg-white' : 'bg-[#fafbfc]'"
         @pointerdown="startDrag"
         @dblclick="desktopStore.toggleMaximize(win.id)"
       >
         <div class="flex min-w-0 items-center gap-2 pr-3">
           <DsmAppIcon :app-id="win.appId" size="xs" />
-          <span class="truncate text-[12.5px] font-semibold text-[#1e293b]">{{ win.title }}</span>
+          <span
+            class="truncate text-[13px] font-semibold"
+            :class="isActive ? 'text-[#2b3643]' : 'text-[#7f8c9a]'"
+          >
+            {{ win.title }}
+          </span>
         </div>
 
         <div class="flex shrink-0 items-center gap-1" @pointerdown.stop>
           <button
             type="button"
-            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#64748b] transition-colors hover:bg-black/6 hover:text-[#1e293b]"
+            class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] transition-colors hover:bg-[#eef2f6] hover:text-[#2b3643]"
             title="최소화"
             @click="desktopStore.minimizeWindow(win.id)"
           >
@@ -191,7 +196,7 @@ function startResize(ev: PointerEvent, dir: ResizeDirection): void {
           <button
             v-if="!isMobile"
             type="button"
-            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#64748b] transition-colors hover:bg-black/6 hover:text-[#1e293b]"
+            class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] transition-colors hover:bg-[#eef2f6] hover:text-[#2b3643]"
             :title="win.maximized ? '이전 크기로' : '최대화'"
             @click="desktopStore.toggleMaximize(win.id)"
           >
@@ -200,7 +205,7 @@ function startResize(ev: PointerEvent, dir: ResizeDirection): void {
           </button>
           <button
             type="button"
-            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#64748b] transition-colors hover:bg-[#e11d48] hover:text-white"
+            class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] transition-colors hover:bg-[#e0314b] hover:text-white"
             title="닫기"
             @click="desktopStore.closeWindow(win.id)"
           >

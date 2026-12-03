@@ -56,7 +56,7 @@ const faviconInputRef = ref<HTMLInputElement | null>(null)
 const wallpaperInputRef = ref<HTMLInputElement | null>(null)
 
 const WALLPAPER_PRESETS: readonly { readonly id: WallpaperPreset; readonly label: string; readonly desc: string }[] = [
-  { id: 'ocean', label: '오션 블루', desc: '기본 웨이브 블루 테마' },
+  { id: 'ocean', label: 'DSM 7 캐니언', desc: '기본 앤텔로프 캐니언 테마' },
   { id: 'mist', label: '노르딕 미스트', desc: '부드러운 청록색 데이라이트' },
   { id: 'slate', label: '딥 슬레이트', desc: '차분한 다크 네이비' },
 ]

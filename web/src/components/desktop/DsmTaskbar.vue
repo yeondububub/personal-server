@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { KeyRound, Lock, LogOut, X } from 'lucide-vue-next'
+import { Database, KeyRound, Lock, LogOut, Search, Settings, User, X } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
 import { useSettingsStore } from '../../stores/settings'
@@ -107,6 +107,17 @@ function handleSelectApp(app: DesktopAppDefinition): void {
   emit('launchApp', app)
 }
 
+function handleOpenSettings(): void {
+  userMenuOpen.value = false
+  desktopStore.openWindow({ title: '설정', payload: { kind: 'settings' } })
+}
+
+function handleOpenStorage(): void {
+  closeLauncher()
+  userMenuOpen.value = false
+  desktopStore.openWindow({ title: '저장소 관리자', payload: { kind: 'storage-manager' } })
+}
+
 async function handleLogout(): Promise<void> {
   userMenuOpen.value = false
   desktopStore.resetAll()
@@ -130,122 +141,168 @@ async function handlePasswordSave(): Promise<void> {
 </script>
 
 <template>
-  <div class="relative z-[100] shrink-0">
-    <header
-      class="relative z-50 flex h-9 w-full select-none items-center justify-between border-b border-white/12 bg-[#121c29]/68 px-2.5 text-white backdrop-blur-md"
+  <!-- Official Synology DSM 7 Split Floating Top Taskbar -->
+  <div class="pointer-events-none fixed top-0 right-0 left-0 z-[100] flex h-[38px] items-start justify-between select-none">
+    <!-- Left Dock: (1) Show Desktop | (2) Main Menu | (3) Open App Icons -->
+    <div
+      class="pointer-events-auto flex h-[38px] max-w-[66vw] items-center overflow-hidden rounded-br-[4px] border-r border-b border-white/12 bg-[#232b36]/84 text-white shadow-[0_4px_16px_rgba(0,0,0,0.3)] backdrop-blur-md"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-2">
+      <!-- 1. Show Desktop Strip -->
+      <button
+        type="button"
+        class="h-full w-3 shrink-0 cursor-pointer border-r border-white/15 bg-white/4 transition-colors hover:bg-white/22"
+        title="바탕화면 표시 (모든 창 최소화)"
+        @click="closeLauncher(); userMenuOpen = false; desktopStore.toggleShowDesktop()"
+      />
+
+      <!-- 2. Main Menu -->
+      <button
+        type="button"
+        class="flex h-full w-10 shrink-0 cursor-pointer items-center justify-center border-r border-white/12 text-white/90 transition-colors hover:bg-white/14"
+        :class="{ 'bg-white/22 text-white': launcherOpen }"
+        title="메인 메뉴"
+        @click="toggleLauncher"
+      >
+        <svg viewBox="0 0 16 16" class="h-4 w-4" fill="currentColor">
+          <rect x="2" y="2" width="5" height="5" rx="0.8" />
+          <rect x="9" y="2" width="5" height="5" rx="0.8" />
+          <rect x="2" y="9" width="5" height="5" rx="0.8" />
+          <rect x="9" y="9" width="5" height="5" rx="0.8" />
+        </svg>
+      </button>
+
+      <!-- 3. Running Applications (Icon-centric DSM 7 dock) -->
+      <div v-if="desktopStore.windows.length > 0" class="flex h-full items-center overflow-x-auto px-1">
         <button
+          v-for="win in desktopStore.windows"
+          :key="win.id"
           type="button"
-          class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-white/90 transition-colors hover:bg-white/15"
-          :class="{ 'bg-white/22 text-white': launcherOpen }"
-          title="메인 메뉴"
-          @click="toggleLauncher"
+          class="relative flex h-full w-10 shrink-0 cursor-pointer items-center justify-center transition-colors"
+          :class="
+            desktopStore.activeWindowId === win.id && !win.minimized
+              ? 'bg-white/20'
+              : 'hover:bg-white/12'
+          "
+          :title="win.title"
+          @click="closeLauncher(); userMenuOpen = false; desktopStore.toggleMinimize(win.id)"
         >
-          <svg viewBox="0 0 16 16" class="h-4 w-4" fill="currentColor">
-            <rect x="2" y="2" width="5" height="5" rx="1" />
-            <rect x="9" y="2" width="5" height="5" rx="1" />
-            <rect x="2" y="9" width="5" height="5" rx="1" />
-            <rect x="9" y="9" width="5" height="5" rx="1" />
-          </svg>
+          <DsmAppIcon :app-id="win.appId" size="sm" />
+          <span
+            v-if="desktopStore.activeWindowId === win.id && !win.minimized"
+            class="pointer-events-none absolute right-1.5 bottom-0 left-1.5 h-[2.5px] bg-[#00a2ff]"
+          />
+          <span
+            v-else
+            class="pointer-events-none absolute right-3 bottom-0 left-3 h-[2px] bg-white/45"
+          />
         </button>
-
-        <div class="h-4 w-px shrink-0 bg-white/15" />
-
-        <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-2">
-          <button
-            v-for="win in desktopStore.windows"
-            :key="win.id"
-            type="button"
-            class="relative flex h-7 max-w-[176px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[4px] px-2 text-[12px] transition-colors"
-            :class="
-              desktopStore.activeWindowId === win.id && !win.minimized
-                ? 'bg-white/22 font-medium text-white shadow-xs'
-                : 'text-white/80 hover:bg-white/12'
-            "
-            @click="closeLauncher(); userMenuOpen = false; desktopStore.toggleMinimize(win.id)"
-          >
-            <DsmAppIcon :app-id="win.appId" size="xs" />
-            <span class="truncate">{{ win.title }}</span>
-            <span
-              v-if="desktopStore.activeWindowId === win.id && !win.minimized"
-              class="pointer-events-none absolute right-1.5 bottom-0 left-1.5 h-[2px] rounded-full bg-[#38bdf8]"
-            />
-          </button>
-        </div>
       </div>
+    </div>
 
-      <div class="flex shrink-0 items-center gap-1.5">
-        <button
-          type="button"
-          class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] transition-colors"
-          :class="props.widgetOpen ? 'bg-white/22 text-white' : 'text-white/80 hover:bg-white/15'"
-          title="시스템 위젯 표시 전환"
-          @click="emit('toggleWidget')"
+    <!-- Right Dock: (6) Storage | (9) Options | (10) Widget | (11) Search | Clock -->
+    <div
+      class="pointer-events-auto flex h-[38px] shrink-0 items-center rounded-bl-[4px] border-b border-l border-white/12 bg-[#232b36]/84 px-1 text-white shadow-[0_4px_16px_rgba(0,0,0,0.3)] backdrop-blur-md"
+    >
+      <!-- 6. Storage Manager shortcut -->
+      <button
+        type="button"
+        class="flex h-full w-9 cursor-pointer items-center justify-center text-white/85 transition-colors hover:bg-white/14 hover:text-white"
+        title="저장소 관리자"
+        @click="handleOpenStorage"
+      >
+        <Database class="h-4 w-4" />
+      </button>
+
+      <!-- 9. Options (User menu) -->
+      <button
+        type="button"
+        class="flex h-full w-9 cursor-pointer items-center justify-center text-white/85 transition-colors hover:bg-white/14 hover:text-white"
+        :class="{ 'bg-white/22 text-white': userMenuOpen }"
+        :title="`옵션 (${authStore.username})`"
+        @click="userMenuOpen = !userMenuOpen; closeLauncher()"
+      >
+        <User class="h-4 w-4" />
+      </button>
+
+      <!-- 10. Widgets Toggle -->
+      <button
+        type="button"
+        class="flex h-full w-9 cursor-pointer items-center justify-center transition-colors hover:bg-white/14"
+        :class="props.widgetOpen ? 'bg-white/18 text-white' : 'text-white/80 hover:text-white'"
+        title="위젯 표시/숨기기"
+        @click="emit('toggleWidget')"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          class="h-4 w-4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
         >
-          <svg
-            viewBox="0 0 16 16"
-            class="h-4 w-4"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
-            <path d="M10 2.5v11" />
-          </svg>
-        </button>
+          <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.4" />
+          <path d="M5.5 6h5M5.5 9.5h3" />
+        </svg>
+      </button>
 
-        <button
-          type="button"
-          class="flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] px-2 text-[12px] text-white/90 transition-colors hover:bg-white/15"
-          :class="{ 'bg-white/20 text-white': userMenuOpen }"
-          @click="userMenuOpen = !userMenuOpen; closeLauncher()"
-        >
-          <svg
-            viewBox="0 0 16 16"
-            class="h-3.5 w-3.5 shrink-0"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <circle cx="8" cy="5.5" r="2.5" />
-            <path d="M3.2 13.5c.6-2.2 2.4-3.5 4.8-3.5s4.2 1.3 4.8 3.5" />
-          </svg>
-          <span>{{ authStore.username }}</span>
-        </button>
+      <!-- 11. Search (Opens Launcher Search) -->
+      <button
+        type="button"
+        class="flex h-full w-9 cursor-pointer items-center justify-center text-white/85 transition-colors hover:bg-white/14 hover:text-white"
+        title="검색"
+        @click="toggleLauncher"
+      >
+        <Search class="h-4 w-4" />
+      </button>
 
-        <span class="whitespace-nowrap pl-1 text-[12px] tabular-nums text-white/90">{{ clockText }}</span>
-      </div>
-    </header>
+      <div class="mx-1 h-4 w-px bg-white/15" />
 
+      <span class="hidden whitespace-nowrap px-2 text-[11.5px] tabular-nums text-white/90 sm:inline">
+        {{ clockText }}
+      </span>
+    </div>
+
+    <!-- User Options Dropdown Backdrop -->
     <div
       v-if="userMenuOpen"
-      class="fixed inset-0 z-30"
+      class="pointer-events-auto fixed inset-0 z-30"
       @click="userMenuOpen = false"
     />
 
+    <!-- User Options Dropdown -->
     <div
       v-if="userMenuOpen"
-      class="absolute top-10 right-2.5 z-40 w-48 rounded-[6px] border border-slate-200 bg-white py-1 text-[12px] text-slate-800 shadow-xl"
+      class="pointer-events-auto absolute top-[40px] right-2 z-40 w-52 overflow-hidden rounded-[4px] border border-[#d5dbe3] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
     >
+      <div class="border-b border-[#e8ecf0] px-3.5 py-2">
+        <div class="font-semibold text-[#1f2937]">{{ authStore.username }}</div>
+        <div class="text-[11px] text-[#7f8c9a]">{{ settingsStore.siteTitle }}</div>
+      </div>
+
       <button
         type="button"
-        class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[#1e293b] hover:bg-[#f1f5f9]"
+        class="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-[#333f4d] hover:bg-[#eef2f6]"
+        @click="handleOpenSettings"
+      >
+        <Settings class="h-3.5 w-3.5 text-[#5a6776]" />
+        <span>개인 및 시스템 설정</span>
+      </button>
+
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-[#333f4d] hover:bg-[#eef2f6]"
         @click="pwModalOpen = true; userMenuOpen = false; pwStatus = ''"
       >
-        <KeyRound class="h-3.5 w-3.5 text-[#64748b]" />
+        <KeyRound class="h-3.5 w-3.5 text-[#5a6776]" />
         <span>비밀번호 변경...</span>
       </button>
 
-      <div class="my-1 border-t border-slate-200" />
+      <div class="my-0.5 border-t border-[#e8ecf0]" />
 
       <button
         type="button"
-        class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[#c81e3a] hover:bg-[#fff1f3]"
+        class="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-[#d9304f] hover:bg-[#fff0f2]"
         @click="handleLogout"
       >
         <LogOut class="h-3.5 w-3.5" />
@@ -253,62 +310,69 @@ async function handlePasswordSave(): Promise<void> {
       </button>
     </div>
 
+    <!-- DSM 7 Main Menu Overlay -->
     <div
       v-if="launcherOpen"
-      class="fixed inset-0 top-9 z-40 flex flex-col items-center bg-[#0d1826]/78 px-6 pt-10 backdrop-blur-xl"
+      class="pointer-events-auto fixed inset-0 top-[38px] z-40 bg-black/22"
       @click.self="closeLauncher"
     >
-      <input
-        v-model="searchQuery"
-        type="text"
-        autofocus
-        placeholder="검색"
-        class="h-9 w-full max-w-md rounded-[6px] border border-white/20 bg-white/14 px-3 text-[13px] text-white placeholder-white/60 focus:border-white/45 focus:bg-white/18 focus:outline-none"
-      />
-
       <div
-        class="mt-10 grid w-full max-w-3xl grid-cols-3 gap-6 sm:grid-cols-5"
-        @click.self="closeLauncher"
+        class="mt-1.5 ml-2 flex max-h-[calc(100vh-56px)] w-[540px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[6px] border border-white/15 bg-[#232b36]/92 text-white shadow-[0_24px_60px_rgba(0,0,0,0.48)] backdrop-blur-xl"
       >
-        <button
-          v-for="app in filteredApps"
-          :key="app.id"
-          type="button"
-          class="flex cursor-pointer flex-col items-center gap-2 rounded-[8px] px-2 py-3 text-center transition-colors hover:bg-white/12 active:bg-white/20"
-          @click="handleSelectApp(app)"
-        >
+        <div class="border-b border-white/12 px-4 py-3">
           <div class="relative">
-            <DsmAppIcon :app-id="app.id" size="lg" />
-            <span
-              v-if="app.requiresPrivate && authStore.accessTier === 'public'"
-              class="absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-white/25 bg-[#1e293b] text-amber-300 shadow-sm"
-              title="Tailscale 내부망 전용"
-            >
-              <Lock class="h-2.5 w-2.5" />
-            </span>
+            <Search class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-white/55" />
+            <input
+              v-model="searchQuery"
+              type="text"
+              autofocus
+              placeholder="패키지 및 응용 프로그램 검색..."
+              class="h-8.5 w-full rounded-[4px] border border-white/18 bg-white/10 pr-3 pl-8.5 text-[12.5px] text-white placeholder-white/55 transition focus:border-[#0086e5] focus:bg-white/15 focus:outline-none"
+            />
           </div>
-          <div class="min-w-0">
-            <div class="break-keep text-[12px] leading-snug font-medium text-white">{{ app.title }}</div>
-            <div class="mt-0.5 break-keep line-clamp-1 text-[11px] text-white/65">{{ app.subtitle }}</div>
-          </div>
-        </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 overflow-y-auto p-4 sm:grid-cols-4">
+          <button
+            v-for="app in filteredApps"
+            :key="app.id"
+            type="button"
+            class="group flex cursor-pointer flex-col items-center gap-2 rounded-[6px] px-2 py-3 text-center transition-colors hover:bg-white/12 active:bg-white/18"
+            @click="handleSelectApp(app)"
+          >
+            <div class="relative transition-transform duration-150 group-hover:scale-105">
+              <DsmAppIcon :app-id="app.id" size="lg" />
+              <span
+                v-if="app.requiresPrivate && authStore.accessTier === 'public'"
+                class="absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-white/30 bg-[#1e293b] text-amber-300 shadow-sm"
+                title="Tailscale 내부망 전용"
+              >
+                <Lock class="h-2.5 w-2.5" />
+              </span>
+            </div>
+            <div class="min-w-0">
+              <div class="break-keep text-[12px] leading-snug font-medium text-white">{{ app.title }}</div>
+            </div>
+          </button>
+        </div>
       </div>
     </div>
 
+    <!-- Change Password Modal -->
     <div
       v-if="pwModalOpen"
-      class="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
+      class="pointer-events-auto fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
       @click.self="pwModalOpen = false"
     >
       <form
-        class="w-full max-w-sm overflow-hidden rounded-[6px] border border-[#cbd5e1] bg-white text-[#1e293b] shadow-xl"
+        class="w-full max-w-sm overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-2xl"
         @submit.prevent="handlePasswordSave"
       >
-        <div class="flex items-center justify-between border-b border-[#dce2ea] bg-[#f4f6f9] px-4 py-2.5">
-          <h3 class="text-[13px] font-semibold text-[#1e293b]">비밀번호 변경</h3>
+        <div class="flex items-center justify-between border-b border-[#e8ecf0] bg-white px-4 py-3">
+          <h3 class="text-[13.5px] font-semibold text-[#2b3643]">비밀번호 변경</h3>
           <button
             type="button"
-            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#64748b] hover:bg-black/6 hover:text-[#1e293b]"
+            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] hover:bg-[#eef2f6] hover:text-[#2b3643]"
             @click="pwModalOpen = false"
           >
             <X class="h-3.5 w-3.5" />
@@ -317,7 +381,7 @@ async function handlePasswordSave(): Promise<void> {
 
         <div class="space-y-3 p-4">
           <div>
-            <label class="mb-1 block text-[12px] font-medium text-[#475569]">현재 비밀번호</label>
+            <label class="mb-1 block text-[12px] font-medium text-[#5a6776]">현재 비밀번호</label>
             <input
               v-model="currentPassword"
               type="password"
@@ -326,7 +390,7 @@ async function handlePasswordSave(): Promise<void> {
             />
           </div>
           <div>
-            <label class="mb-1 block text-[12px] font-medium text-[#475569]">새 비밀번호</label>
+            <label class="mb-1 block text-[12px] font-medium text-[#5a6776]">새 비밀번호</label>
             <input
               v-model="newPassword"
               type="password"
@@ -334,23 +398,12 @@ async function handlePasswordSave(): Promise<void> {
               class="dsm-input w-full"
             />
           </div>
-          <p v-if="pwStatus" class="text-[12px] font-medium text-[#c81e3a]">{{ pwStatus }}</p>
+          <p v-if="pwStatus" class="text-[12px] font-medium text-[#d9304f]">{{ pwStatus }}</p>
         </div>
 
-        <div class="flex items-center justify-end gap-2 border-t border-[#dce2ea] bg-[#f8fafc] px-4 py-2.5">
-          <button
-            type="button"
-            class="dsm-btn"
-            @click="pwModalOpen = false"
-          >
-            취소
-          </button>
-          <button
-            type="submit"
-            class="dsm-btn dsm-btn-primary"
-          >
-            확인
-          </button>
+        <div class="flex items-center justify-end gap-2 border-t border-[#e8ecf0] bg-white px-4 py-3">
+          <button type="button" class="dsm-btn !rounded-full !px-4" @click="pwModalOpen = false">취소</button>
+          <button type="submit" class="dsm-btn dsm-btn-primary !rounded-full !px-5">적용</button>
         </div>
       </form>
     </div>

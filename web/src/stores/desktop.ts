@@ -311,6 +311,13 @@ export const useDesktopStore = defineStore('desktop', () => {
     }
   }
 
+  function toggleShowDesktop(): void {
+    const hasVisible = windows.value.some((w) => !w.minimized)
+    for (const w of windows.value) {
+      w.minimized = hasVisible
+    }
+  }
+
   function toggleMaximize(windowId: string): void {
     const win = windows.value.find((w) => w.id === windowId)
     if (!win) return
@@ -352,6 +359,7 @@ export const useDesktopStore = defineStore('desktop', () => {
     closeWindow,
     toggleMinimize,
     minimizeWindow,
+    toggleShowDesktop,
     toggleMaximize,
     updateBounds,
     setWindowTitle,
