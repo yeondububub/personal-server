@@ -99,9 +99,86 @@ CREATE TABLE IF NOT EXISTS app_settings (
 	value TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS login_history (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	username TEXT NOT NULL,
+	user_id INTEGER,
+	ip_address TEXT NOT NULL DEFAULT '',
+	user_agent TEXT NOT NULL DEFAULT '',
+	access_tier TEXT NOT NULL DEFAULT 'public',
+	success INTEGER NOT NULL DEFAULT 0,
+	reason TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_login_history_created ON login_history(created_at DESC);
 `
 	if _, err := conn.Exec(schema); err != nil {
 		return fmt.Errorf("migrate sqlite schema: %w", err)
 	}
+
+	alterStatements := []struct {
+		table  string
+		column string
+		ddl    string
+	}{
+		{"users", "totp_secret", "ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''"},
+		{"users", "totp_enabled", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0"},
+		{"users", "totp_pending_secret", "ALTER TABLE users ADD COLUMN totp_pending_secret TEXT NOT NULL DEFAULT ''"},
+		{"sessions", "id", "ALTER TABLE sessions ADD COLUMN id TEXT NOT NULL DEFAULT ''"},
+		{"sessions", "ip_address", "ALTER TABLE sessions ADD COLUMN ip_address TEXT NOT NULL DEFAULT ''"},
+		{"sessions", "user_agent", "ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''"},
+		{"sessions", "access_tier", "ALTER TABLE sessions ADD COLUMN access_tier TEXT NOT NULL DEFAULT 'public'"},
+		{"sessions", "last_seen_at", "ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0"},
+	}
+
+	for _, stmt := range alterStatements {
+		exists, err := columnExists(conn, stmt.table, stmt.column)
+		if err != nil {
+			return fmt.Errorf("check column %s.%s: %w", stmt.table, stmt.column, err)
+		}
+		if !exists {
+			if _, err := conn.Exec(stmt.ddl); err != nil {
+				return fmt.Errorf("alter %s.%s: %w", stmt.table, stmt.column, err)
+			}
+		}
+	}
+
+	if _, err := conn.Exec(`
+		UPDATE sessions
+		SET id = substr(token_hash, 1, 16)
+		WHERE id = '';
+		UPDATE sessions
+		SET last_seen_at = created_at
+		WHERE last_seen_at = 0;
+		CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+	`); err != nil {
+		return fmt.Errorf("backfill sessions columns: %w", err)
+	}
+
 	return nil
+}
+
+func columnExists(conn *sql.DB, table, column string) (bool, error) {
+	rows, err := conn.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }

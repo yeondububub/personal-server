@@ -26,6 +26,40 @@ export type AuthStatus =
   | { readonly kind: 'unauthenticated'; readonly accessTier: AccessTier }
   | { readonly kind: 'authenticated'; readonly accessTier: AccessTier; readonly user: UserInfo }
 
+export type LoginResult =
+  | { readonly kind: 'authenticated'; readonly status: AuthStatus }
+  | { readonly kind: 'totp_required'; readonly accessTier: AccessTier }
+
+export interface SessionInfo {
+  readonly id: string
+  readonly ipAddress: string
+  readonly userAgent: string
+  readonly deviceLabel: string
+  readonly accessTier: AccessTier
+  readonly createdAt: number
+  readonly lastSeenAt: number
+  readonly expiresAt: number
+  readonly isCurrent: boolean
+}
+
+export interface LoginHistoryEntry {
+  readonly id: number
+  readonly username: string
+  readonly ipAddress: string
+  readonly userAgent: string
+  readonly deviceLabel: string
+  readonly accessTier: AccessTier
+  readonly success: boolean
+  readonly reason: string
+  readonly createdAt: number
+}
+
+export interface TotpSetupData {
+  readonly secret: string
+  readonly otpauthUri: string
+  readonly qrSvg: string
+}
+
 export interface MountRoot {
   readonly id: string
   readonly name: string
@@ -427,6 +461,95 @@ export function parseAuthStatus(payload: unknown): AuthStatus {
     kind: 'unauthenticated',
     accessTier,
   }
+}
+
+export function parseLoginResult(payload: unknown): LoginResult {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 로그인 응답입니다.')
+  }
+  const accessTier = parseAccessTier(payload.accessTier)
+  if (readBoolean(payload, 'totpRequired')) {
+    return { kind: 'totp_required', accessTier }
+  }
+  return { kind: 'authenticated', status: parseAuthStatus(payload) }
+}
+
+export function parseSessionsList(payload: unknown): readonly SessionInfo[] {
+  if (!isRecord(payload) || !Array.isArray(payload.sessions)) {
+    return []
+  }
+  const out: SessionInfo[] = []
+  for (const item of payload.sessions) {
+    if (!isRecord(item)) continue
+    const id = readString(item, 'id')
+    if (id === '') continue
+    out.push({
+      id,
+      ipAddress: readString(item, 'ipAddress'),
+      userAgent: readString(item, 'userAgent'),
+      deviceLabel: readString(item, 'deviceLabel', '알 수 없는 기기'),
+      accessTier: parseAccessTier(item.accessTier),
+      createdAt: readNumber(item, 'createdAt'),
+      lastSeenAt: readNumber(item, 'lastSeenAt'),
+      expiresAt: readNumber(item, 'expiresAt'),
+      isCurrent: readBoolean(item, 'isCurrent'),
+    })
+  }
+  return out
+}
+
+export function parseLoginHistory(payload: unknown): readonly LoginHistoryEntry[] {
+  if (!isRecord(payload) || !Array.isArray(payload.history)) {
+    return []
+  }
+  const out: LoginHistoryEntry[] = []
+  for (const item of payload.history) {
+    if (!isRecord(item)) continue
+    out.push({
+      id: readNumber(item, 'id'),
+      username: readString(item, 'username'),
+      ipAddress: readString(item, 'ipAddress'),
+      userAgent: readString(item, 'userAgent'),
+      deviceLabel: readString(item, 'deviceLabel', '알 수 없는 기기'),
+      accessTier: parseAccessTier(item.accessTier),
+      success: readBoolean(item, 'success'),
+      reason: readString(item, 'reason'),
+      createdAt: readNumber(item, 'createdAt'),
+    })
+  }
+  return out
+}
+
+export function parseTotpStatus(payload: unknown): boolean {
+  if (!isRecord(payload)) {
+    return false
+  }
+  return readBoolean(payload, 'enabled')
+}
+
+export function parseTotpSetup(payload: unknown): TotpSetupData {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 2단계 인증 설정 응답입니다.')
+  }
+  return {
+    secret: readString(payload, 'secret'),
+    otpauthUri: readString(payload, 'otpauthUri'),
+    qrSvg: readString(payload, 'qrSvg'),
+  }
+}
+
+export function parseRevokeSessionResult(payload: unknown): { readonly revokedSelf: boolean } {
+  if (!isRecord(payload)) {
+    return { revokedSelf: false }
+  }
+  return { revokedSelf: readBoolean(payload, 'revokedSelf') }
+}
+
+export function parseRevokeOthersResult(payload: unknown): { readonly revokedCount: number } {
+  if (!isRecord(payload)) {
+    return { revokedCount: 0 }
+  }
+  return { revokedCount: readNumber(payload, 'revokedCount') }
 }
 
 export function parseMountRoots(payload: unknown): readonly MountRoot[] {

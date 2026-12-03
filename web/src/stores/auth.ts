@@ -22,8 +22,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function login(params: { readonly username: string; readonly password: string }): Promise<void> {
-    state.value = await api.login(params)
+  async function login(params: {
+    readonly username: string
+    readonly password: string
+    readonly totpCode?: string
+  }): Promise<'authenticated' | 'totp_required'> {
+    const res = await api.login(params)
+    if (res.kind === 'totp_required') {
+      return 'totp_required'
+    }
+    state.value = res.status
+    return 'authenticated'
   }
 
   async function logout(): Promise<void> {

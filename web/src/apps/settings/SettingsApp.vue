@@ -1,12 +1,37 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Check, Clock, Globe, Image as ImageIcon, RotateCcw, Save, Trash2, Upload } from 'lucide-vue-next'
+import {
+  Check,
+  Clock,
+  Copy,
+  Globe,
+  History,
+  Image as ImageIcon,
+  LogOut,
+  MonitorSmartphone,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
+  Upload,
+} from 'lucide-vue-next'
+import { api } from '../../api/client'
+import { useAuthStore } from '../../stores/auth'
 import { useSettingsStore } from '../../stores/settings'
-import type { ClockFormat, WallpaperPreset } from '../../types/api'
+import type {
+  ClockFormat,
+  LoginHistoryEntry,
+  SessionInfo,
+  TotpSetupData,
+  WallpaperPreset,
+} from '../../types/api'
 import DsmWallpaper from '../../components/desktop/DsmWallpaper.vue'
 
-type SettingsSection = 'branding' | 'wallpaper' | 'clock'
+type SettingsSection = 'branding' | 'wallpaper' | 'clock' | 'sessions' | 'history' | 'totp'
 
+const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
 
 const activeSection = ref<SettingsSection>('branding')
@@ -14,6 +39,18 @@ const siteTitleInput = ref(settingsStore.siteTitle)
 const busy = ref(false)
 const statusMessage = ref('')
 const errorMessage = ref('')
+
+const sessions = ref<readonly SessionInfo[]>([])
+const sessionsLoading = ref(false)
+const loginHistory = ref<readonly LoginHistoryEntry[]>([])
+const historyLoading = ref(false)
+
+const totpEnabled = ref(false)
+const totpLoading = ref(false)
+const totpSetup = ref<TotpSetupData | null>(null)
+const totpVerifyCode = ref('')
+const totpDisablePassword = ref('')
+const totpDisableOpen = ref(false)
 
 const faviconInputRef = ref<HTMLInputElement | null>(null)
 const wallpaperInputRef = ref<HTMLInputElement | null>(null)
@@ -186,6 +223,172 @@ async function handleSelectClockFormat(format: ClockFormat): Promise<void> {
     busy.value = false
   }
 }
+
+function formatUnixDateTime(unixSec: number): string {
+  if (!unixSec) return '-'
+  const d = new Date(unixSec * 1000)
+  const y = d.getFullYear()
+  const mo = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const ss = String(d.getSeconds()).padStart(2, '0')
+  return `${y}-${mo}-${day} ${hh}:${mm}:${ss}`
+}
+
+const qrDataUrl = computed<string>(() => {
+  if (!totpSetup.value?.qrSvg) return ''
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(totpSetup.value.qrSvg)}`
+})
+
+async function loadSessions(): Promise<void> {
+  sessionsLoading.value = true
+  errorMessage.value = ''
+  try {
+    sessions.value = await api.fetchSessions()
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '활성 세션 목록을 불러오지 못했습니다.'
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+
+async function handleRevokeSession(session: SessionInfo): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    const res = await api.revokeSession(session.id)
+    if (res.revokedSelf) {
+      await authStore.refreshSession()
+      return
+    }
+    await loadSessions()
+    showSuccess('선택한 세션을 종료했습니다.')
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '세션 종료에 실패했습니다.'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleRevokeOtherSessions(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    const res = await api.revokeOtherSessions()
+    await loadSessions()
+    showSuccess(
+      res.revokedCount > 0
+        ? `현재 세션 외 ${res.revokedCount}개 세션을 모두 종료했습니다.`
+        : '종료할 다른 활성 세션이 없습니다.',
+    )
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '다른 세션 종료에 실패했습니다.'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function loadLoginHistory(): Promise<void> {
+  historyLoading.value = true
+  errorMessage.value = ''
+  try {
+    loginHistory.value = await api.fetchLoginHistory()
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '로그인 이력을 불러오지 못했습니다.'
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function loadTotpStatus(): Promise<void> {
+  totpLoading.value = true
+  errorMessage.value = ''
+  try {
+    totpEnabled.value = await api.fetchTotpStatus()
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '2단계 인증 상태를 불러오지 못했습니다.'
+  } finally {
+    totpLoading.value = false
+  }
+}
+
+async function handleStartTotpSetup(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    totpSetup.value = await api.setupTotp()
+    totpVerifyCode.value = ''
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '2단계 인증 설정을 시작하지 못했습니다.'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleCopyTotpSecret(): Promise<void> {
+  if (!totpSetup.value?.secret) return
+  try {
+    await navigator.clipboard.writeText(totpSetup.value.secret)
+    showSuccess('시크릿 키가 클립보드에 복사되었습니다.')
+  } catch {
+    errorMessage.value = '클립보드 복사에 실패했습니다.'
+  }
+}
+
+async function handleEnableTotp(): Promise<void> {
+  if (busy.value) return
+  if (totpVerifyCode.value.trim().length < 6) {
+    errorMessage.value = '인증 앱의 6자리 코드를 입력하세요.'
+    return
+  }
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    totpEnabled.value = await api.enableTotp(totpVerifyCode.value.trim())
+    totpSetup.value = null
+    totpVerifyCode.value = ''
+    showSuccess('2단계 인증(TOTP)이 활성화되었습니다.')
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '2단계 인증 활성화에 실패했습니다.'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleDisableTotp(): Promise<void> {
+  if (busy.value) return
+  if (!totpDisablePassword.value) {
+    errorMessage.value = '현재 비밀번호를 입력하세요.'
+    return
+  }
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    totpEnabled.value = await api.disableTotp(totpDisablePassword.value)
+    totpDisablePassword.value = ''
+    totpDisableOpen.value = false
+    showSuccess('2단계 인증(TOTP)이 해제되었습니다.')
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '2단계 인증 해제에 실패했습니다.'
+  } finally {
+    busy.value = false
+  }
+}
+
+watch(activeSection, (next) => {
+  errorMessage.value = ''
+  if (next === 'sessions') {
+    void loadSessions()
+  } else if (next === 'history') {
+    void loadLoginHistory()
+  } else if (next === 'totp') {
+    void loadTotpStatus()
+  }
+})
 </script>
 
 <template>
@@ -233,6 +436,51 @@ async function handleSelectClockFormat(format: ClockFormat): Promise<void> {
         >
           <Clock class="h-4 w-4 shrink-0" />
           <span class="truncate">시계 형식</span>
+        </button>
+      </nav>
+
+      <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#64748b]">보안 및 세션</div>
+      <nav class="space-y-1">
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'sessions'
+              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
+              : 'text-[#334155] hover:bg-[#eaeef4]'
+          "
+          @click="activeSection = 'sessions'"
+        >
+          <MonitorSmartphone class="h-4 w-4 shrink-0" />
+          <span class="truncate">활성 세션</span>
+        </button>
+
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'history'
+              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
+              : 'text-[#334155] hover:bg-[#eaeef4]'
+          "
+          @click="activeSection = 'history'"
+        >
+          <History class="h-4 w-4 shrink-0" />
+          <span class="truncate">로그인 이력</span>
+        </button>
+
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'totp'
+              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
+              : 'text-[#334155] hover:bg-[#eaeef4]'
+          "
+          @click="activeSection = 'totp'"
+        >
+          <ShieldCheck class="h-4 w-4 shrink-0" />
+          <span class="truncate">2단계 인증 (2FA)</span>
         </button>
       </nav>
     </aside>
@@ -449,7 +697,7 @@ async function handleSelectClockFormat(format: ClockFormat): Promise<void> {
         </section>
       </div>
 
-      <div v-else class="space-y-4">
+      <div v-else-if="activeSection === 'clock'" class="space-y-4">
         <section class="rounded-[6px] border border-[#dce2ea] bg-white p-4 shadow-2xs">
           <h3 class="text-[13px] font-semibold text-[#1e293b]">상단 바 시계 표시 형식</h3>
           <p class="mt-0.5 text-[11.5px] text-[#64748b]">
@@ -502,6 +750,295 @@ async function handleSelectClockFormat(format: ClockFormat): Promise<void> {
                 <Check class="h-3 w-3" />
               </span>
             </button>
+          </div>
+        </section>
+      </div>
+
+      <div v-else-if="activeSection === 'sessions'" class="space-y-4">
+        <section class="rounded-[6px] border border-[#dce2ea] bg-white shadow-2xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce2ea] bg-[#f8fafc] px-4 py-3">
+            <div>
+              <h3 class="text-[13px] font-semibold text-[#1e293b]">활성 로그인 세션</h3>
+              <p class="mt-0.5 text-[11.5px] text-[#64748b]">
+                현재 계정에 로그인된 기기와 IP 목록입니다. 의심스러운 세션을 원격으로 종료할 수 있습니다.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="dsm-btn"
+                :disabled="sessionsLoading || busy"
+                @click="loadSessions"
+              >
+                <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': sessionsLoading }" />
+                <span>새로고침</span>
+              </button>
+              <button
+                type="button"
+                class="dsm-btn dsm-btn-danger"
+                :disabled="busy || sessions.length <= 1"
+                @click="handleRevokeOtherSessions"
+              >
+                <LogOut class="h-3.5 w-3.5" />
+                <span>현재 외 모두 종료</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="sessionsLoading && sessions.length === 0" class="py-10 text-center text-[#64748b]">
+            세션 목록을 불러오는 중...
+          </div>
+          <div v-else-if="sessions.length === 0" class="py-10 text-center text-[#64748b]">
+            활성 세션이 없습니다.
+          </div>
+          <div v-else class="divide-y divide-[#eef2f6]">
+            <div
+              v-for="session in sessions"
+              :key="session.id"
+              class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+            >
+              <div class="min-w-0 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[12.5px] font-semibold text-[#1e293b]">{{ session.deviceLabel }}</span>
+                  <span
+                    v-if="session.isCurrent"
+                    class="rounded-[3px] border border-[#bfdbfe] bg-[#eff6ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#0058cc]"
+                  >
+                    현재 세션
+                  </span>
+                  <span
+                    class="rounded-[3px] border border-[#dce2ea] bg-[#f8fafc] px-1.5 py-0.5 font-mono text-[10.5px] text-[#475569]"
+                  >
+                    {{ session.ipAddress || 'IP 없음' }}
+                  </span>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-[11px] tabular-nums text-[#64748b]">
+                  <span>로그인 {{ formatUnixDateTime(session.createdAt) }}</span>
+                  <span>최근 활동 {{ formatUnixDateTime(session.lastSeenAt) }}</span>
+                  <span>만료 {{ formatUnixDateTime(session.expiresAt) }}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="dsm-btn dsm-btn-danger shrink-0"
+                :disabled="busy"
+                @click="handleRevokeSession(session)"
+              >
+                <LogOut class="h-3.5 w-3.5" />
+                <span>{{ session.isCurrent ? '로그아웃' : '종료' }}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div v-else-if="activeSection === 'history'" class="space-y-4">
+        <section class="rounded-[6px] border border-[#dce2ea] bg-white shadow-2xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce2ea] bg-[#f8fafc] px-4 py-3">
+            <div>
+              <h3 class="text-[13px] font-semibold text-[#1e293b]">최근 로그인 이력</h3>
+              <p class="mt-0.5 text-[11.5px] text-[#64748b]">
+                최근 50건의 로그인 성공 및 실패 기록을 표시합니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="dsm-btn"
+              :disabled="historyLoading"
+              @click="loadLoginHistory"
+            >
+              <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': historyLoading }" />
+              <span>새로고침</span>
+            </button>
+          </div>
+
+          <div v-if="historyLoading && loginHistory.length === 0" class="py-10 text-center text-[#64748b]">
+            로그인 이력을 불러오는 중...
+          </div>
+          <div v-else-if="loginHistory.length === 0" class="py-10 text-center text-[#64748b]">
+            기록된 로그인 이력이 없습니다.
+          </div>
+          <div v-else class="overflow-x-auto">
+            <table class="w-full border-collapse text-left text-[11.5px]">
+              <thead>
+                <tr class="border-b border-[#dce2ea] bg-[#f8fafc] text-[#475569]">
+                  <th class="px-3.5 py-2 font-semibold whitespace-nowrap">시각</th>
+                  <th class="px-3.5 py-2 font-semibold whitespace-nowrap">결과</th>
+                  <th class="px-3.5 py-2 font-semibold whitespace-nowrap">계정</th>
+                  <th class="px-3.5 py-2 font-semibold whitespace-nowrap">IP</th>
+                  <th class="px-3.5 py-2 font-semibold whitespace-nowrap">기기</th>
+                  <th class="px-3.5 py-2 font-semibold whitespace-nowrap">비고</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#eef2f6]">
+                <tr v-for="entry in loginHistory" :key="entry.id" class="hover:bg-[#f8fafc]">
+                  <td class="px-3.5 py-2 font-mono tabular-nums whitespace-nowrap text-[#475569]">
+                    {{ formatUnixDateTime(entry.createdAt) }}
+                  </td>
+                  <td class="px-3.5 py-2 whitespace-nowrap">
+                    <span
+                      class="inline-flex rounded-[3px] border px-1.5 py-0.5 text-[10.5px] font-semibold"
+                      :class="
+                        entry.success
+                          ? 'border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]'
+                          : 'border-[#fecdd3] bg-[#fff1f2] text-[#be123c]'
+                      "
+                    >
+                      {{ entry.success ? '성공' : '실패' }}
+                    </span>
+                  </td>
+                  <td class="px-3.5 py-2 font-medium whitespace-nowrap text-[#1e293b]">
+                    {{ entry.username || '-' }}
+                  </td>
+                  <td class="px-3.5 py-2 font-mono whitespace-nowrap text-[#475569]">
+                    {{ entry.ipAddress || '-' }}
+                  </td>
+                  <td class="px-3.5 py-2 whitespace-nowrap text-[#475569]">
+                    {{ entry.deviceLabel }}
+                  </td>
+                  <td class="px-3.5 py-2 text-[#64748b]">
+                    {{ entry.reason || '-' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div v-else class="space-y-4">
+        <section class="rounded-[6px] border border-[#dce2ea] bg-white p-4 shadow-2xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-[13px] font-semibold text-[#1e293b]">2단계 인증 (TOTP)</h3>
+              <p class="mt-0.5 text-[11.5px] text-[#64748b]">
+                Google Authenticator, 1Password 등 OTP 앱의 6자리 코드를 로그인 시 추가로 요구합니다.
+              </p>
+            </div>
+            <span
+              class="inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[11px] font-semibold"
+              :class="
+                totpEnabled
+                  ? 'border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]'
+                  : 'border-[#dce2ea] bg-[#f8fafc] text-[#64748b]'
+              "
+            >
+              <ShieldCheck v-if="totpEnabled" class="h-3.5 w-3.5" />
+              <ShieldOff v-else class="h-3.5 w-3.5" />
+              <span>{{ totpEnabled ? '활성화됨' : '미사용' }}</span>
+            </span>
+          </div>
+
+          <div v-if="totpLoading" class="mt-4 text-[12px] text-[#64748b]">
+            상태를 불러오는 중...
+          </div>
+
+          <div v-else-if="!totpEnabled && !totpSetup" class="mt-4">
+            <button
+              type="button"
+              class="dsm-btn dsm-btn-primary"
+              :disabled="busy"
+              @click="handleStartTotpSetup"
+            >
+              <ShieldCheck class="h-3.5 w-3.5" />
+              <span>2단계 인증 설정 시작</span>
+            </button>
+          </div>
+
+          <div v-else-if="!totpEnabled && totpSetup" class="mt-4 space-y-4">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <div class="shrink-0 rounded-[6px] border border-[#dce2ea] bg-white p-2">
+                <img
+                  v-if="qrDataUrl"
+                  :src="qrDataUrl"
+                  alt="TOTP QR Code"
+                  class="h-44 w-44"
+                />
+              </div>
+
+              <div class="min-w-0 flex-1 space-y-3">
+                <div class="text-[12px] text-[#334155]">
+                  1. OTP 앱으로 왼쪽 QR 코드를 스캔하거나 아래 시크릿 키를 수동으로 입력하세요.
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <code class="flex-1 truncate rounded-[4px] border border-[#dce2ea] bg-[#f8fafc] px-2.5 py-1.5 font-mono text-[12px] text-[#1e293b]">
+                    {{ totpSetup.secret }}
+                  </code>
+                  <button type="button" class="dsm-btn shrink-0" @click="handleCopyTotpSecret">
+                    <Copy class="h-3.5 w-3.5" />
+                    <span>복사</span>
+                  </button>
+                </div>
+
+                <div class="text-[12px] text-[#334155]">
+                  2. 앱에 생성된 6자리 인증 코드를 입력해 활성화하세요.
+                </div>
+
+                <form class="flex flex-wrap items-center gap-2" @submit.prevent="handleEnableTotp">
+                  <input
+                    v-model="totpVerifyCode"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="8"
+                    class="dsm-input w-40 font-mono text-center tracking-[0.2em]"
+                    placeholder="000000"
+                  />
+                  <button type="submit" class="dsm-btn dsm-btn-primary" :disabled="busy">
+                    <Check class="h-3.5 w-3.5" />
+                    <span>활성화</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="dsm-btn"
+                    :disabled="busy"
+                    @click="totpSetup = null"
+                  >
+                    <span>취소</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="mt-4 space-y-3">
+            <div class="rounded-[4px] border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-[12px] text-[#15803d]">
+              현재 계정에 2단계 인증이 적용되어 있습니다.
+            </div>
+
+            <div v-if="!totpDisableOpen">
+              <button
+                type="button"
+                class="dsm-btn dsm-btn-danger"
+                :disabled="busy"
+                @click="totpDisableOpen = true"
+              >
+                <ShieldOff class="h-3.5 w-3.5" />
+                <span>2단계 인증 해제</span>
+              </button>
+            </div>
+
+            <form v-else class="flex flex-wrap items-center gap-2" @submit.prevent="handleDisableTotp">
+              <input
+                v-model="totpDisablePassword"
+                type="password"
+                autocomplete="current-password"
+                class="dsm-input w-56"
+                placeholder="현재 비밀번호 확인"
+              />
+              <button type="submit" class="dsm-btn dsm-btn-danger" :disabled="busy">
+                <span>해제 확인</span>
+              </button>
+              <button
+                type="button"
+                class="dsm-btn"
+                :disabled="busy"
+                @click="totpDisableOpen = false"
+              >
+                <span>취소</span>
+              </button>
+            </form>
           </div>
         </section>
       </div>

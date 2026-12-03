@@ -3,6 +3,13 @@ import {
   parseAppSettings,
   parseAuthStatus,
   parseCreatedShare,
+  parseLoginHistory,
+  parseLoginResult,
+  parseRevokeOthersResult,
+  parseRevokeSessionResult,
+  parseSessionsList,
+  parseTotpSetup,
+  parseTotpStatus,
   parseDockerContainerInspect,
   parseDockerContainers,
   parseDockerImages,
@@ -32,6 +39,10 @@ import {
   type AppSettings,
   type AuthStatus,
   type ClockFormat,
+  type LoginHistoryEntry,
+  type LoginResult,
+  type SessionInfo,
+  type TotpSetupData,
   type DockerContainer,
   type DockerContainerInspect,
   type DockerImage,
@@ -168,13 +179,17 @@ export const api = {
     return parseAuthStatus(raw)
   },
 
-  async login(params: { readonly username: string; readonly password: string }): Promise<AuthStatus> {
+  async login(params: {
+    readonly username: string
+    readonly password: string
+    readonly totpCode?: string
+  }): Promise<LoginResult> {
     const raw = await requestJSON('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     })
-    return parseAuthStatus(raw)
+    return parseLoginResult(raw)
   },
 
   async logout(): Promise<void> {
@@ -187,6 +202,58 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     })
+  },
+
+  async fetchSessions(): Promise<readonly SessionInfo[]> {
+    const raw = await requestJSON('/api/auth/sessions')
+    return parseSessionsList(raw)
+  },
+
+  async revokeSession(id: string): Promise<{ readonly revokedSelf: boolean }> {
+    const raw = await requestJSON(`/api/auth/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    return parseRevokeSessionResult(raw)
+  },
+
+  async revokeOtherSessions(): Promise<{ readonly revokedCount: number }> {
+    const raw = await requestJSON('/api/auth/sessions', {
+      method: 'DELETE',
+    })
+    return parseRevokeOthersResult(raw)
+  },
+
+  async fetchLoginHistory(): Promise<readonly LoginHistoryEntry[]> {
+    const raw = await requestJSON('/api/auth/login-history')
+    return parseLoginHistory(raw)
+  },
+
+  async fetchTotpStatus(): Promise<boolean> {
+    const raw = await requestJSON('/api/auth/totp')
+    return parseTotpStatus(raw)
+  },
+
+  async setupTotp(): Promise<TotpSetupData> {
+    const raw = await requestJSON('/api/auth/totp/setup', { method: 'POST' })
+    return parseTotpSetup(raw)
+  },
+
+  async enableTotp(code: string): Promise<boolean> {
+    const raw = await requestJSON('/api/auth/totp/enable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
+    return parseTotpStatus(raw)
+  },
+
+  async disableTotp(currentPassword: string): Promise<boolean> {
+    const raw = await requestJSON('/api/auth/totp/disable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword }),
+    })
+    return parseTotpStatus(raw)
   },
 
   async fetchRoots(): Promise<readonly MountRoot[]> {
