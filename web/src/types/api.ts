@@ -60,6 +60,98 @@ export interface TotpSetupData {
   readonly qrSvg: string
 }
 
+export type StorageHealth = 'healthy' | 'warning' | 'critical' | 'unknown'
+
+export interface StoragePartitionInfo {
+  readonly name: string
+  readonly device: string
+  readonly sizeBytes: number
+  readonly fsType: string
+  readonly mountpoint: string
+  readonly label: string
+  readonly uuid: string
+}
+
+export interface StoragePhysicalDrive {
+  readonly name: string
+  readonly device: string
+  readonly model: string
+  readonly vendor: string
+  readonly serial: string
+  readonly firmware: string
+  readonly driveType: string
+  readonly transport: string
+  readonly sizeBytes: number
+  readonly removable: boolean
+  readonly health: StorageHealth
+  readonly temperatureC: number | null
+  readonly powerOnHours: number | null
+  readonly partitions: readonly StoragePartitionInfo[]
+  readonly readBytesPerSec: number
+  readonly writeBytesPerSec: number
+}
+
+export interface StorageVolumeInfo {
+  readonly id: string
+  readonly name: string
+  readonly device: string
+  readonly mountpoint: string
+  readonly fsType: string
+  readonly readOnly: boolean
+  readonly totalBytes: number
+  readonly usedBytes: number
+  readonly freeBytes: number
+  readonly usedPercent: number
+  readonly health: StorageHealth
+}
+
+export interface StorageSummaryInfo {
+  readonly totalCapacityBytes: number
+  readonly usedBytes: number
+  readonly freeBytes: number
+  readonly usedPercent: number
+  readonly driveCount: number
+  readonly volumeCount: number
+  readonly smartctlAvailable: boolean
+}
+
+export interface StorageOverview {
+  readonly os: string
+  readonly hostname: string
+  readonly collectedAt: number
+  readonly health: StorageHealth
+  readonly healthMessage: string
+  readonly summary: StorageSummaryInfo
+  readonly drives: readonly StoragePhysicalDrive[]
+  readonly volumes: readonly StorageVolumeInfo[]
+}
+
+export interface SmartAttribute {
+  readonly id: number
+  readonly name: string
+  readonly value: number
+  readonly worst: number
+  readonly threshold: number
+  readonly rawString: string
+  readonly status: 'ok' | 'warning' | 'failed'
+}
+
+export interface SmartDetail {
+  readonly device: string
+  readonly available: boolean
+  readonly message: string
+  readonly model: string
+  readonly serial: string
+  readonly firmware: string
+  readonly protocol: string
+  readonly passed: boolean | null
+  readonly temperatureC: number | null
+  readonly powerOnHours: number | null
+  readonly powerCycles: number | null
+  readonly percentageUsed: number | null
+  readonly attributes: readonly SmartAttribute[]
+}
+
 export interface MountRoot {
   readonly id: string
   readonly name: string
@@ -550,6 +642,147 @@ export function parseRevokeOthersResult(payload: unknown): { readonly revokedCou
     return { revokedCount: 0 }
   }
   return { revokedCount: readNumber(payload, 'revokedCount') }
+}
+
+function parseStorageHealth(val: unknown): StorageHealth {
+  if (val === 'healthy' || val === 'warning' || val === 'critical') {
+    return val
+  }
+  return 'unknown'
+}
+
+function readNullableNumber(obj: Record<string, unknown>, key: string): number | null {
+  const val = obj[key]
+  return typeof val === 'number' && Number.isFinite(val) ? val : null
+}
+
+function readNullableBoolean(obj: Record<string, unknown>, key: string): boolean | null {
+  const val = obj[key]
+  return typeof val === 'boolean' ? val : null
+}
+
+export function parseStorageOverview(payload: unknown): StorageOverview {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 스토리지 응답입니다.')
+  }
+  const rawSummary = isRecord(payload.summary) ? payload.summary : {}
+  const drives: StoragePhysicalDrive[] = []
+  if (Array.isArray(payload.drives)) {
+    for (const item of payload.drives) {
+      if (!isRecord(item)) continue
+      const partitions: StoragePartitionInfo[] = []
+      if (Array.isArray(item.partitions)) {
+        for (const p of item.partitions) {
+          if (!isRecord(p)) continue
+          partitions.push({
+            name: readString(p, 'name'),
+            device: readString(p, 'device'),
+            sizeBytes: readNumber(p, 'sizeBytes'),
+            fsType: readString(p, 'fsType'),
+            mountpoint: readString(p, 'mountpoint'),
+            label: readString(p, 'label'),
+            uuid: readString(p, 'uuid'),
+          })
+        }
+      }
+      drives.push({
+        name: readString(item, 'name'),
+        device: readString(item, 'device'),
+        model: readString(item, 'model'),
+        vendor: readString(item, 'vendor'),
+        serial: readString(item, 'serial'),
+        firmware: readString(item, 'firmware'),
+        driveType: readString(item, 'driveType', 'Disk'),
+        transport: readString(item, 'transport'),
+        sizeBytes: readNumber(item, 'sizeBytes'),
+        removable: readBoolean(item, 'removable'),
+        health: parseStorageHealth(item.health),
+        temperatureC: readNullableNumber(item, 'temperatureC'),
+        powerOnHours: readNullableNumber(item, 'powerOnHours'),
+        partitions,
+        readBytesPerSec: readNumber(item, 'readBytesPerSec'),
+        writeBytesPerSec: readNumber(item, 'writeBytesPerSec'),
+      })
+    }
+  }
+
+  const volumes: StorageVolumeInfo[] = []
+  if (Array.isArray(payload.volumes)) {
+    for (const item of payload.volumes) {
+      if (!isRecord(item)) continue
+      volumes.push({
+        id: readString(item, 'id'),
+        name: readString(item, 'name'),
+        device: readString(item, 'device'),
+        mountpoint: readString(item, 'mountpoint'),
+        fsType: readString(item, 'fsType'),
+        readOnly: readBoolean(item, 'readOnly'),
+        totalBytes: readNumber(item, 'totalBytes'),
+        usedBytes: readNumber(item, 'usedBytes'),
+        freeBytes: readNumber(item, 'freeBytes'),
+        usedPercent: readNumber(item, 'usedPercent'),
+        health: parseStorageHealth(item.health),
+      })
+    }
+  }
+
+  return {
+    os: readString(payload, 'os'),
+    hostname: readString(payload, 'hostname'),
+    collectedAt: readNumber(payload, 'collectedAt'),
+    health: parseStorageHealth(payload.health),
+    healthMessage: readString(payload, 'healthMessage'),
+    summary: {
+      totalCapacityBytes: readNumber(rawSummary, 'totalCapacityBytes'),
+      usedBytes: readNumber(rawSummary, 'usedBytes'),
+      freeBytes: readNumber(rawSummary, 'freeBytes'),
+      usedPercent: readNumber(rawSummary, 'usedPercent'),
+      driveCount: readNumber(rawSummary, 'driveCount'),
+      volumeCount: readNumber(rawSummary, 'volumeCount'),
+      smartctlAvailable: readBoolean(rawSummary, 'smartctlAvailable'),
+    },
+    drives,
+    volumes,
+  }
+}
+
+export function parseSmartDetail(payload: unknown): SmartDetail {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 S.M.A.R.T. 응답입니다.')
+  }
+  const attributes: SmartAttribute[] = []
+  if (Array.isArray(payload.attributes)) {
+    for (const item of payload.attributes) {
+      if (!isRecord(item)) continue
+      const rawStatus = readString(item, 'status', 'ok')
+      const status: 'ok' | 'warning' | 'failed' =
+        rawStatus === 'failed' || rawStatus === 'warning' ? rawStatus : 'ok'
+      attributes.push({
+        id: readNumber(item, 'id'),
+        name: readString(item, 'name'),
+        value: readNumber(item, 'value'),
+        worst: readNumber(item, 'worst'),
+        threshold: readNumber(item, 'threshold'),
+        rawString: readString(item, 'rawString'),
+        status,
+      })
+    }
+  }
+  return {
+    device: readString(payload, 'device'),
+    available: readBoolean(payload, 'available'),
+    message: readString(payload, 'message'),
+    model: readString(payload, 'model'),
+    serial: readString(payload, 'serial'),
+    firmware: readString(payload, 'firmware'),
+    protocol: readString(payload, 'protocol'),
+    passed: readNullableBoolean(payload, 'passed'),
+    temperatureC: readNullableNumber(payload, 'temperatureC'),
+    powerOnHours: readNullableNumber(payload, 'powerOnHours'),
+    powerCycles: readNullableNumber(payload, 'powerCycles'),
+    percentageUsed: readNullableNumber(payload, 'percentageUsed'),
+    attributes,
+  }
 }
 
 export function parseMountRoots(payload: unknown): readonly MountRoot[] {

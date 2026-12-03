@@ -11,6 +11,7 @@ export type AppId =
   | 'wargame'
   | 'terminal'
   | 'monitor'
+  | 'storage-manager'
   | 'shares'
   | 'settings'
 
@@ -38,6 +39,7 @@ export type WindowPayload =
   | { readonly kind: 'wargame'; readonly launchSource?: WargameLaunchSource }
   | { readonly kind: 'terminal'; readonly initialTarget?: TerminalLaunchTarget }
   | { readonly kind: 'monitor' }
+  | { readonly kind: 'storage-manager' }
   | { readonly kind: 'shares' }
   | { readonly kind: 'settings' }
 
@@ -136,6 +138,15 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     defaultHeight: 560,
   },
   {
+    id: 'storage-manager',
+    title: '저장소 관리자',
+    subtitle: '디스크 베이 · 볼륨 · S.M.A.R.T. 상태',
+    requiresPrivate: false,
+    showOnDesktop: true,
+    defaultWidth: 920,
+    defaultHeight: 610,
+  },
+  {
     id: 'shares',
     title: '공유 링크 관리',
     subtitle: '발급한 외부 공유 링크 조회 및 폐기',
@@ -210,6 +221,7 @@ export const useDesktopStore = defineStore('desktop', () => {
         case 'wargame':
         case 'terminal':
         case 'monitor':
+        case 'storage-manager':
         case 'shares':
         case 'settings':
           return true

@@ -24,6 +24,7 @@ import (
 	"personal-server/internal/server"
 	"personal-server/internal/settings"
 	"personal-server/internal/share"
+	"personal-server/internal/storage"
 	"personal-server/internal/terminal"
 	"personal-server/internal/wargame"
 )
@@ -76,6 +77,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("init settings service: %v", err)
 	}
+	storageSvc := storage.NewService()
 
 	webFS, err := personalserver.WebDistFS()
 	if err != nil {
@@ -101,6 +103,7 @@ func main() {
 		Terminal: terminalHandler,
 		Docker:   dockerSvc,
 		Settings: settingsSvc,
+		Storage:  storageSvc,
 		WebDist:  webFS,
 		Started:  started,
 	}

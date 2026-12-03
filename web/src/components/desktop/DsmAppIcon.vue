@@ -124,6 +124,26 @@ function sizeClass(size: 'xs' | 'sm' | 'md' | 'lg'): string {
       <circle cx="32" cy="34" r="3.2" fill="#FFFFFF" />
     </svg>
 
+    <!-- Storage Manager: Synology DiskStation emerald-slate drive bay -->
+    <svg v-else-if="appId === 'storage-manager'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+      <defs>
+        <linearGradient id="sm-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#10B981" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#sm-bg)" />
+      <rect x="14" y="14" width="36" height="10" rx="2.5" fill="#F8FAFC" />
+      <circle cx="20" cy="19" r="2" fill="#10B981" />
+      <rect x="26" y="17.8" width="18" height="2.4" rx="1.2" fill="#94A3B8" />
+      <rect x="14" y="27" width="36" height="10" rx="2.5" fill="#F8FAFC" />
+      <circle cx="20" cy="32" r="2" fill="#10B981" />
+      <rect x="26" y="30.8" width="18" height="2.4" rx="1.2" fill="#94A3B8" />
+      <rect x="14" y="40" width="36" height="10" rx="2.5" fill="#E2E8F0" />
+      <circle cx="20" cy="45" r="2" fill="#0572EC" />
+      <rect x="26" y="43.8" width="18" height="2.4" rx="1.2" fill="#64748B" />
+    </svg>
+
     <!-- Web Terminal: Crisp dark console squircle -->
     <svg v-else-if="appId === 'terminal'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
       <defs>

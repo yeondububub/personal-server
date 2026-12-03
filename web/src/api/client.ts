@@ -28,6 +28,8 @@ import {
   parseMountsList,
   parsePublicShare,
   parseSharesList,
+  parseSmartDetail,
+  parseStorageOverview,
   parseSystemSummary,
   parseTerminalTargets,
   parseTextDocument,
@@ -61,6 +63,8 @@ import {
   type PublicShareState,
   type ShareItem,
   type SharesListResult,
+  type SmartDetail,
+  type StorageOverview,
   type SystemSummary,
   type TerminalTarget,
   type TerminalTargetKind,
@@ -517,6 +521,17 @@ export const api = {
   async fetchMonitorSnapshot(): Promise<MonitorSnapshot> {
     const raw = await requestJSON('/api/monitor/snapshot')
     return parseMonitorSnapshot(raw)
+  },
+
+  async fetchStorageOverview(): Promise<StorageOverview> {
+    const raw = await requestJSON('/api/storage/overview')
+    return parseStorageOverview(raw)
+  },
+
+  async fetchStorageSmart(device: string): Promise<SmartDetail> {
+    const qs = new URLSearchParams({ device })
+    const raw = await requestJSON(`/api/storage/smart?${qs.toString()}`)
+    return parseSmartDetail(raw)
   },
 
   monitorWsUrl(): string {
