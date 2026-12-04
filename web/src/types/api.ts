@@ -170,6 +170,76 @@ export interface NotificationsResult {
   readonly unreadCount: number
 }
 
+export interface FileSearchResult {
+  readonly rootId: string
+  readonly basePath: string
+  readonly entries: readonly FileEntry[]
+  readonly truncated: boolean
+}
+
+export interface FileStatInfo {
+  readonly rootId: string
+  readonly rootName: string
+  readonly relPath: string
+  readonly name: string
+  readonly isDir: boolean
+  readonly kind: FileKind
+  readonly sizeBytes: number
+  readonly totalBytes: number
+  readonly fileCount: number
+  readonly dirCount: number
+  readonly modTime: number
+  readonly mode: string
+  readonly readOnly: boolean
+}
+
+export interface NetworkIfaceInfo {
+  readonly name: string
+  readonly mac: string
+  readonly ipv4: readonly string[]
+  readonly isTailscale: boolean
+  readonly up: boolean
+}
+
+export interface SystemInfo {
+  readonly hostname: string
+  readonly os: string
+  readonly arch: string
+  readonly platform: string
+  readonly platformVersion: string
+  readonly kernelVersion: string
+  readonly goVersion: string
+  readonly cpuModel: string
+  readonly cpuCores: number
+  readonly memTotalBytes: number
+  readonly memUsedBytes: number
+  readonly uptimeSeconds: number
+  readonly appUptimeSec: number
+  readonly accessTier: AccessTier
+  readonly tailscaleIp: string
+  readonly publicAddr: string
+  readonly privateAddr: string
+  readonly interfaces: readonly NetworkIfaceInfo[]
+}
+
+export interface AuditLogEntry {
+  readonly id: number
+  readonly level: string
+  readonly category: string
+  readonly actor: string
+  readonly action: string
+  readonly target: string
+  readonly detail: string
+  readonly createdAt: number
+}
+
+export interface SystemLogsResult {
+  readonly available: boolean
+  readonly source: string
+  readonly message: string
+  readonly lines: readonly string[]
+}
+
 export interface MountRoot {
   readonly id: string
   readonly name: string
@@ -831,6 +901,139 @@ export function parseNotificationsResult(payload: unknown): NotificationsResult 
   return {
     notifications: items,
     unreadCount: readNumber(payload, 'unreadCount'),
+  }
+}
+
+export function parseFileSearchResult(payload: unknown): FileSearchResult {
+  if (!isRecord(payload)) {
+    return { rootId: '', basePath: '', entries: [], truncated: false }
+  }
+  const entries: FileEntry[] = []
+  if (Array.isArray(payload.entries)) {
+    for (const item of payload.entries) {
+      if (!isRecord(item)) continue
+      const name = readString(item, 'name')
+      if (name === '') continue
+      entries.push({
+        name,
+        relPath: readString(item, 'relPath'),
+        isDir: readBoolean(item, 'isDir'),
+        size: readNumber(item, 'size'),
+        modTime: readNumber(item, 'modTime'),
+        kind: parseFileKind(item.kind),
+      })
+    }
+  }
+  return {
+    rootId: readString(payload, 'rootId'),
+    basePath: readString(payload, 'basePath'),
+    entries,
+    truncated: readBoolean(payload, 'truncated'),
+  }
+}
+
+export function parseFileStatInfo(payload: unknown): FileStatInfo {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 파일 속성 응답입니다.')
+  }
+  return {
+    rootId: readString(payload, 'rootId'),
+    rootName: readString(payload, 'rootName'),
+    relPath: readString(payload, 'relPath'),
+    name: readString(payload, 'name'),
+    isDir: readBoolean(payload, 'isDir'),
+    kind: parseFileKind(payload.kind),
+    sizeBytes: readNumber(payload, 'sizeBytes'),
+    totalBytes: readNumber(payload, 'totalBytes'),
+    fileCount: readNumber(payload, 'fileCount'),
+    dirCount: readNumber(payload, 'dirCount'),
+    modTime: readNumber(payload, 'modTime'),
+    mode: readString(payload, 'mode'),
+    readOnly: readBoolean(payload, 'readOnly'),
+  }
+}
+
+export function parseSystemInfo(payload: unknown): SystemInfo {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 시스템 정보 응답입니다.')
+  }
+  const interfaces: NetworkIfaceInfo[] = []
+  if (Array.isArray(payload.interfaces)) {
+    for (const raw of payload.interfaces) {
+      if (!isRecord(raw)) continue
+      const ipv4: string[] = []
+      if (Array.isArray(raw.ipv4)) {
+        for (const ip of raw.ipv4) {
+          if (typeof ip === 'string' && ip !== '') ipv4.push(ip)
+        }
+      }
+      interfaces.push({
+        name: readString(raw, 'name'),
+        mac: readString(raw, 'mac'),
+        ipv4,
+        isTailscale: readBoolean(raw, 'isTailscale'),
+        up: readBoolean(raw, 'up'),
+      })
+    }
+  }
+  return {
+    hostname: readString(payload, 'hostname'),
+    os: readString(payload, 'os'),
+    arch: readString(payload, 'arch'),
+    platform: readString(payload, 'platform'),
+    platformVersion: readString(payload, 'platformVersion'),
+    kernelVersion: readString(payload, 'kernelVersion'),
+    goVersion: readString(payload, 'goVersion'),
+    cpuModel: readString(payload, 'cpuModel'),
+    cpuCores: readNumber(payload, 'cpuCores'),
+    memTotalBytes: readNumber(payload, 'memTotalBytes'),
+    memUsedBytes: readNumber(payload, 'memUsedBytes'),
+    uptimeSeconds: readNumber(payload, 'uptimeSeconds'),
+    appUptimeSec: readNumber(payload, 'appUptimeSec'),
+    accessTier: parseAccessTier(payload.accessTier),
+    tailscaleIp: readString(payload, 'tailscaleIp'),
+    publicAddr: readString(payload, 'publicAddr'),
+    privateAddr: readString(payload, 'privateAddr'),
+    interfaces,
+  }
+}
+
+export function parseAuditLogs(payload: unknown): readonly AuditLogEntry[] {
+  if (!isRecord(payload) || !Array.isArray(payload.logs)) {
+    return []
+  }
+  const out: AuditLogEntry[] = []
+  for (const raw of payload.logs) {
+    if (!isRecord(raw)) continue
+    out.push({
+      id: readNumber(raw, 'id'),
+      level: readString(raw, 'level', 'info'),
+      category: readString(raw, 'category', 'system'),
+      actor: readString(raw, 'actor'),
+      action: readString(raw, 'action'),
+      target: readString(raw, 'target'),
+      detail: readString(raw, 'detail'),
+      createdAt: readNumber(raw, 'createdAt'),
+    })
+  }
+  return out
+}
+
+export function parseSystemLogsResult(payload: unknown): SystemLogsResult {
+  if (!isRecord(payload)) {
+    return { available: false, source: '', message: '', lines: [] }
+  }
+  const lines: string[] = []
+  if (Array.isArray(payload.lines)) {
+    for (const l of payload.lines) {
+      if (typeof l === 'string') lines.push(l)
+    }
+  }
+  return {
+    available: readBoolean(payload, 'available'),
+    source: readString(payload, 'source'),
+    message: readString(payload, 'message'),
+    lines,
   }
 }
 

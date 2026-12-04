@@ -18,6 +18,7 @@ import (
 	"personal-server/internal/db"
 	"personal-server/internal/docker"
 	"personal-server/internal/files"
+	"personal-server/internal/logs"
 	"personal-server/internal/media"
 	"personal-server/internal/monitor"
 	"personal-server/internal/mounts"
@@ -80,6 +81,8 @@ func main() {
 	}
 	storageSvc := storage.NewService()
 	notifSvc := notifications.NewService(conn, monitorSvc)
+	logsSvc := logs.NewService(conn)
+	filesHandler.SetAuditLogger(logsSvc.RecordFromRequest)
 
 	webFS, err := personalserver.WebDistFS()
 	if err != nil {
@@ -107,6 +110,7 @@ func main() {
 		Settings:      settingsSvc,
 		Storage:       storageSvc,
 		Notifications: notifSvc,
+		Logs:          logsSvc,
 		WebDist:       webFS,
 		Started:  started,
 	}

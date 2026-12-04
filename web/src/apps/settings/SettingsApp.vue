@@ -7,11 +7,14 @@ import {
   Globe,
   History,
   Image as ImageIcon,
+  Info,
   LogOut,
   MonitorSmartphone,
+  Network,
   RefreshCw,
   RotateCcw,
   Save,
+  Server,
   ShieldCheck,
   ShieldOff,
   Trash2,
@@ -24,17 +27,21 @@ import type {
   ClockFormat,
   LoginHistoryEntry,
   SessionInfo,
+  SystemInfo,
   TotpSetupData,
   WallpaperPreset,
 } from '../../types/api'
+import { formatBytes, formatDuration } from '../../utils/format'
 import DsmWallpaper from '../../components/desktop/DsmWallpaper.vue'
 
-type SettingsSection = 'branding' | 'wallpaper' | 'clock' | 'sessions' | 'history' | 'totp'
+type SettingsSection = 'info' | 'branding' | 'wallpaper' | 'clock' | 'sessions' | 'history' | 'totp'
 
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
 
-const activeSection = ref<SettingsSection>('branding')
+const activeSection = ref<SettingsSection>('info')
+const systemInfo = ref<SystemInfo | null>(null)
+const systemInfoLoading = ref(false)
 const siteTitleInput = ref(settingsStore.siteTitle)
 const busy = ref(false)
 const statusMessage = ref('')
@@ -379,22 +386,57 @@ async function handleDisableTotp(): Promise<void> {
   }
 }
 
-watch(activeSection, (next) => {
+async function loadSystemInfo(): Promise<void> {
+  systemInfoLoading.value = true
   errorMessage.value = ''
-  if (next === 'sessions') {
-    void loadSessions()
-  } else if (next === 'history') {
-    void loadLoginHistory()
-  } else if (next === 'totp') {
-    void loadTotpStatus()
+  try {
+    systemInfo.value = await api.fetchSystemInfo()
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '시스템 정보를 불러오지 못했습니다.'
+  } finally {
+    systemInfoLoading.value = false
   }
-})
+}
+
+watch(
+  activeSection,
+  (next) => {
+    errorMessage.value = ''
+    if (next === 'info') {
+      void loadSystemInfo()
+    } else if (next === 'sessions') {
+      void loadSessions()
+    } else if (next === 'history') {
+      void loadLoginHistory()
+    } else if (next === 'totp') {
+      void loadTotpStatus()
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-  <div class="flex h-full w-full overflow-hidden bg-[#f4f6f9] text-[12px] text-[#1e293b]">
-    <aside class="flex w-44 shrink-0 flex-col border-r border-[#dce2ea] bg-[#f5f7fa] p-2">
-      <div class="mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#64748b]">개인화 및 표시</div>
+  <div class="flex h-full w-full overflow-hidden bg-[#f6f8fa] text-[12px] text-[#333f4d]">
+    <aside class="flex w-48 shrink-0 flex-col overflow-y-auto border-r border-[#e5e9ef] bg-white p-2.5">
+      <div class="mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">시스템</div>
+      <nav class="space-y-0.5">
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'info'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'info'"
+        >
+          <Info class="h-4 w-4 shrink-0" />
+          <span class="truncate">정보 센터</span>
+        </button>
+      </nav>
+
+      <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">개인화 및 표시</div>
       <nav class="space-y-1">
         <button
           type="button"
@@ -500,7 +542,113 @@ watch(activeSection, (next) => {
         <span>{{ statusMessage }}</span>
       </div>
 
-      <div v-if="activeSection === 'branding'" class="space-y-4">
+      <div v-if="activeSection === 'info'" class="space-y-4">
+        <section class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs">
+          <div class="flex items-center justify-between border-b border-dashed border-[#dce2ea] pb-2.5">
+            <div class="flex items-center gap-2">
+              <Server class="h-4 w-4 text-[#0086e5]" />
+              <h3 class="text-[13.5px] font-semibold text-[#0086e5]">일반 시스템 정보</h3>
+            </div>
+            <button type="button" class="dsm-btn" :disabled="systemInfoLoading" @click="loadSystemInfo">
+              <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': systemInfoLoading }" />
+              <span>새로고침</span>
+            </button>
+          </div>
+
+          <div v-if="systemInfoLoading && !systemInfo" class="py-10 text-center text-[#7f8c9a]">
+            시스템 정보를 불러오는 중...
+          </div>
+
+          <div v-else-if="systemInfo" class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2.5 text-[12px] sm:grid-cols-2">
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">서버 이름</span>
+              <span class="font-mono font-semibold text-[#1f2937]">{{ systemInfo.hostname || '-' }}</span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">운영체제</span>
+              <span class="font-mono text-[#1f2937]">
+                {{ systemInfo.platform }} {{ systemInfo.platformVersion }} ({{ systemInfo.arch }})
+              </span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">커널 버전</span>
+              <span class="truncate font-mono text-[#1f2937]">{{ systemInfo.kernelVersion || '-' }}</span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">CPU</span>
+              <span class="truncate font-mono text-[#1f2937]">
+                {{ systemInfo.cpuModel || `${systemInfo.cpuCores}코어` }} ({{ systemInfo.cpuCores }}코어)
+              </span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">메모리</span>
+              <span class="font-mono tabular-nums text-[#1f2937]">
+                {{ formatBytes(systemInfo.memUsedBytes) }} / {{ formatBytes(systemInfo.memTotalBytes) }}
+              </span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">시스템 가동 시간</span>
+              <span class="font-mono tabular-nums text-[#1f2937]">{{ formatDuration(systemInfo.uptimeSeconds) }}</span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">Tailscale IP</span>
+              <span class="font-mono font-semibold text-[#0086e5]">{{ systemInfo.tailscaleIp || '미연결' }}</span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">리스너 주소</span>
+              <span class="font-mono text-[#1f2937]">{{ systemInfo.publicAddr }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="systemInfo" class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs">
+          <div class="flex items-center gap-2 border-b border-dashed border-[#dce2ea] pb-2.5">
+            <Network class="h-4 w-4 text-[#0086e5]" />
+            <h3 class="text-[13.5px] font-semibold text-[#0086e5]">네트워크 인터페이스</h3>
+          </div>
+
+          <div v-if="systemInfo.interfaces.length === 0" class="py-6 text-center text-[#7f8c9a]">
+            감지된 네트워크 인터페이스가 없습니다.
+          </div>
+          <div v-else class="mt-3 overflow-x-auto">
+            <table class="w-full border-collapse text-left text-[11.5px]">
+              <thead>
+                <tr class="border-b border-[#e5e9ef] text-[#5a6776]">
+                  <th class="px-2.5 py-1.5 font-medium">인터페이스</th>
+                  <th class="px-2.5 py-1.5 font-medium">IPv4 주소</th>
+                  <th class="px-2.5 py-1.5 font-medium">MAC</th>
+                  <th class="px-2.5 py-1.5 font-medium">상태</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#f1f5f9]">
+                <tr v-for="iface in systemInfo.interfaces" :key="iface.name">
+                  <td class="px-2.5 py-2 font-mono font-semibold text-[#1f2937]">
+                    {{ iface.name }}
+                    <span
+                      v-if="iface.isTailscale"
+                      class="ml-1 rounded bg-[#e7f3ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#0086e5]"
+                    >
+                      Tailscale
+                    </span>
+                  </td>
+                  <td class="px-2.5 py-2 font-mono text-[#333f4d]">{{ iface.ipv4.join(', ') }}</td>
+                  <td class="px-2.5 py-2 font-mono text-[#7f8c9a]">{{ iface.mac || '-' }}</td>
+                  <td class="px-2.5 py-2">
+                    <span
+                      class="rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-semibold"
+                      :class="iface.up ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#f1f5f9] text-[#64748b]'"
+                    >
+                      {{ iface.up ? '연결됨' : '비활성' }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div v-else-if="activeSection === 'branding'" class="space-y-4">
         <section class="rounded-[6px] border border-[#dce2ea] bg-white p-4 shadow-2xs">
           <h3 class="text-[13px] font-semibold text-[#1e293b]">브라우저 탭 이름</h3>
           <p class="mt-0.5 text-[11.5px] text-[#64748b]">

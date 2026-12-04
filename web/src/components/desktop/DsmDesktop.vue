@@ -20,6 +20,7 @@ import MountManagerApp from '../../apps/mount-manager/MountManagerApp.vue'
 import DockerManagerApp from '../../apps/docker-manager/DockerManagerApp.vue'
 import MonitorApp from '../../apps/monitor/MonitorApp.vue'
 import StorageManagerApp from '../../apps/storage-manager/StorageManagerApp.vue'
+import LogCenterApp from '../../apps/log-center/LogCenterApp.vue'
 import WargameRunnerApp from '../../apps/wargame/WargameRunnerApp.vue'
 import WebTerminalApp from '../../apps/terminal/WebTerminalApp.vue'
 import ShareManagerApp from '../../apps/shares/ShareManagerApp.vue'
@@ -117,6 +118,9 @@ function handleLaunchApp(app: DesktopAppDefinition): void {
       return
     case 'storage-manager':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'storage-manager' } })
+      return
+    case 'log-center':
+      desktopStore.openWindow({ title: app.title, payload: { kind: 'log-center' } })
       return
     case 'shares':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'shares' } })
@@ -488,6 +492,7 @@ const txSparkline = computed<string>(() =>
         <DockerManagerApp v-else-if="win.payload.kind === 'docker'" />
         <MonitorApp v-else-if="win.payload.kind === 'monitor'" />
         <StorageManagerApp v-else-if="win.payload.kind === 'storage-manager'" />
+        <LogCenterApp v-else-if="win.payload.kind === 'log-center'" />
         <WargameRunnerApp
           v-else-if="win.payload.kind === 'wargame'"
           :launch-source="win.payload.launchSource"

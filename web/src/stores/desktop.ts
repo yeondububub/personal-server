@@ -12,6 +12,7 @@ export type AppId =
   | 'terminal'
   | 'monitor'
   | 'storage-manager'
+  | 'log-center'
   | 'shares'
   | 'settings'
 
@@ -40,6 +41,7 @@ export type WindowPayload =
   | { readonly kind: 'terminal'; readonly initialTarget?: TerminalLaunchTarget }
   | { readonly kind: 'monitor' }
   | { readonly kind: 'storage-manager' }
+  | { readonly kind: 'log-center' }
   | { readonly kind: 'shares' }
   | { readonly kind: 'settings' }
 
@@ -147,6 +149,15 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     defaultHeight: 610,
   },
   {
+    id: 'log-center',
+    title: '로그 센터',
+    subtitle: '파일 감사 로그 및 systemd 서비스 로그',
+    requiresPrivate: false,
+    showOnDesktop: true,
+    defaultWidth: 880,
+    defaultHeight: 560,
+  },
+  {
     id: 'shares',
     title: '공유 링크 관리',
     subtitle: '발급한 외부 공유 링크 조회 및 폐기',
@@ -222,6 +233,7 @@ export const useDesktopStore = defineStore('desktop', () => {
         case 'terminal':
         case 'monitor':
         case 'storage-manager':
+        case 'log-center':
         case 'shares':
         case 'settings':
           return true

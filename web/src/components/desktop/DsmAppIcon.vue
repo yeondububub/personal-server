@@ -144,6 +144,24 @@ function sizeClass(size: 'xs' | 'sm' | 'md' | 'lg'): string {
       <rect x="26" y="43.8" width="18" height="2.4" rx="1.2" fill="#64748B" />
     </svg>
 
+    <!-- Log Center: Synology indigo-amber log book -->
+    <svg v-else-if="appId === 'log-center'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+      <defs>
+        <linearGradient id="lc-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#6366F1" />
+          <stop offset="100%" stop-color="#4338CA" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#lc-bg)" />
+      <rect x="16" y="14" width="32" height="36" rx="4" fill="#FFFFFF" />
+      <circle cx="23" cy="24" r="2.2" fill="#10B981" />
+      <rect x="28" y="22.6" width="14" height="2.8" rx="1.4" fill="#475569" />
+      <circle cx="23" cy="32" r="2.2" fill="#0086E5" />
+      <rect x="28" y="30.6" width="14" height="2.8" rx="1.4" fill="#64748B" />
+      <circle cx="23" cy="40" r="2.2" fill="#F59E0B" />
+      <rect x="28" y="38.6" width="10" height="2.8" rx="1.4" fill="#94A3B8" />
+    </svg>
+
     <!-- Web Terminal: Crisp dark console squircle -->
     <svg v-else-if="appId === 'terminal'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
       <defs>

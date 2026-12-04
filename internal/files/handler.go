@@ -39,15 +39,28 @@ type Entry struct {
 	Kind    string `json:"kind"`
 }
 
+type AuditFunc func(r *http.Request, category, action, target, detail string)
+
 type Handler struct {
 	jail          *Jail
 	tempUploadDir string
+	auditFn       AuditFunc
 }
 
 func NewHandler(jail *Jail, tempUploadDir string) *Handler {
 	return &Handler{
 		jail:          jail,
 		tempUploadDir: tempUploadDir,
+	}
+}
+
+func (h *Handler) SetAuditLogger(fn AuditFunc) {
+	h.auditFn = fn
+}
+
+func (h *Handler) logAudit(r *http.Request, category, action, target, detail string) {
+	if h.auditFn != nil {
+		h.auditFn(r, category, action, target, detail)
 	}
 }
 
@@ -84,10 +97,16 @@ func (h *Handler) Routes(accessTier string) chi.Router {
 	r := chi.NewRouter()
 	r.Get("/roots", h.handleRoots(accessTier))
 	r.Get("/list", h.handleList(accessTier))
+	r.Get("/search", h.handleSearch(accessTier))
+	r.Get("/stat", h.handleStat(accessTier))
 	r.Post("/mkdir", h.handleMkdir(accessTier))
 	r.Post("/rename", h.handleRename(accessTier))
 	r.Post("/move", h.handleMove(accessTier))
+	r.Post("/copy", h.handleCopy(accessTier))
+	r.Post("/extract", h.handleExtract(accessTier))
 	r.Post("/delete", h.handleDelete(accessTier))
+	r.Post("/recycle/restore", h.handleRecycleRestore(accessTier))
+	r.Post("/recycle/empty", h.handleRecycleEmpty(accessTier))
 	r.Get("/text", h.handleReadText(accessTier))
 	r.Put("/text", h.handleWriteText(accessTier))
 	r.Get("/download", h.handleDownload(accessTier))
@@ -154,6 +173,9 @@ func (h *Handler) handleList(accessTier string) http.HandlerFunc {
 			if strings.HasPrefix(name, ".ps-atomic-") || strings.HasPrefix(name, ".ps-upload-") {
 				continue
 			}
+			if cleanRel == recycleDirName && name == recycleMetaName {
+				continue
+			}
 			fullCandidate := filepath.Join(dirReal, name)
 			resolved, evalErr := filepath.EvalSymlinks(fullCandidate)
 			if evalErr != nil || !isWithinRoot(resolved, rootCfg.Path) {
@@ -217,6 +239,7 @@ func (h *Handler) handleMkdir(accessTier string) http.HandlerFunc {
 			httputil.WriteError(w, http.StatusInternalServerError, "폴더 생성에 실패했습니다.")
 			return
 		}
+		h.logAudit(r, "files", "폴더 생성", req.RootID+"/"+cleanRel, "")
 		httputil.WriteJSON(w, http.StatusCreated, map[string]any{"relPath": cleanRel})
 	}
 }
@@ -258,6 +281,7 @@ func (h *Handler) handleRename(accessTier string) http.HandlerFunc {
 			httputil.WriteError(w, http.StatusInternalServerError, "이름 변경 또는 이동에 실패했습니다.")
 			return
 		}
+		h.logAudit(r, "files", "이름 변경", req.RootID+"/"+cleanTo, "이전: "+req.FromRel)
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{"relPath": cleanTo})
 	}
 }
@@ -345,6 +369,7 @@ func (h *Handler) handleMove(accessTier string) http.HandlerFunc {
 			return
 		}
 
+		h.logAudit(r, "files", "파일 이동", req.ToRootID+"/"+cleanTo, "원본: "+req.FromRootID+"/"+srcCleanRel)
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{
 			"rootId":  req.ToRootID,
 			"relPath": cleanTo,
@@ -419,8 +444,9 @@ func copySingleFile(srcPath, dstPath string, perm os.FileMode) error {
 func (h *Handler) handleDelete(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			RootID  string `json:"rootId"`
-			RelPath string `json:"relPath"`
+			RootID    string `json:"rootId"`
+			RelPath   string `json:"relPath"`
+			Permanent bool   `json:"permanent"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
@@ -444,11 +470,35 @@ func (h *Handler) handleDelete(accessTier string) http.HandlerFunc {
 			httputil.WriteError(w, http.StatusForbidden, "루트 디렉토리는 삭제할 수 없습니다.")
 			return
 		}
+
+		// Soft-delete into #recycle unless permanent=true or already inside #recycle.
+		if !req.Permanent && !isRecycleRel(cleanRel) {
+			if st, statErr := os.Lstat(targetReal); statErr == nil {
+				recycledRel, recErr := h.moveToRecycle(rootCfg.Path, targetReal, cleanRel, st)
+				if recErr != nil {
+					httputil.WriteError(w, http.StatusInternalServerError, "휴지통으로 이동하는 데 실패했습니다.")
+					return
+				}
+				h.logAudit(r, "files", "휴지통 이동", req.RootID+"/"+cleanRel, recycledRel)
+				httputil.WriteJSON(w, http.StatusOK, map[string]any{
+					"ok":       true,
+					"recycled": true,
+					"relPath":  recycledRel,
+				})
+				return
+			}
+		}
+
 		if err := os.RemoveAll(targetReal); err != nil {
 			httputil.WriteError(w, http.StatusInternalServerError, "삭제에 실패했습니다.")
 			return
 		}
-		httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		if isRecycleRel(cleanRel) && cleanRel != recycleDirName {
+			metaPath := filepath.Join(rootCfg.Path, recycleDirName, recycleMetaName, filepath.Base(cleanRel)+".json")
+			_ = os.Remove(metaPath)
+		}
+		h.logAudit(r, "files", "영구 삭제", req.RootID+"/"+cleanRel, "")
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "recycled": false})
 	}
 }
 

@@ -1,6 +1,7 @@
 import {
   extractErrorMessage,
   parseAppSettings,
+  parseAuditLogs,
   parseAuthStatus,
   parseCreatedShare,
   parseLoginHistory,
@@ -20,6 +21,8 @@ import {
   parseDockerTextOutput,
   parseDockerVolumes,
   parseFileList,
+  parseFileSearchResult,
+  parseFileStatInfo,
   parseHlsStartResult,
   parseHostBrowse,
   parseMediaInfo,
@@ -31,6 +34,8 @@ import {
   parseSharesList,
   parseSmartDetail,
   parseStorageOverview,
+  parseSystemInfo,
+  parseSystemLogsResult,
   parseSystemSummary,
   parseTerminalTargets,
   parseTextDocument,
@@ -40,6 +45,7 @@ import {
   parseWargameList,
   parseWargameLogs,
   type AppSettings,
+  type AuditLogEntry,
   type AuthStatus,
   type ClockFormat,
   type LoginHistoryEntry,
@@ -55,6 +61,8 @@ import {
   type DockerStackDetail,
   type DockerVolume,
   type FileListResult,
+  type FileSearchResult,
+  type FileStatInfo,
   type HlsStartResult,
   type HostBrowseResult,
   type MediaInfo,
@@ -67,6 +75,8 @@ import {
   type SharesListResult,
   type SmartDetail,
   type StorageOverview,
+  type SystemInfo,
+  type SystemLogsResult,
   type SystemSummary,
   type TerminalTarget,
   type TerminalTargetKind,
@@ -306,12 +316,114 @@ export const api = {
     })
   },
 
-  async deleteEntry(params: { readonly rootId: string; readonly relPath: string }): Promise<void> {
+  async deleteEntry(params: {
+    readonly rootId: string
+    readonly relPath: string
+    readonly permanent?: boolean
+  }): Promise<void> {
     await requestJSON('/api/files/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     })
+  },
+
+  async searchFiles(params: {
+    readonly rootId: string
+    readonly basePath?: string
+    readonly keyword?: string
+    readonly kind?: string
+    readonly minSizeMB?: string
+    readonly maxSizeMB?: string
+    readonly fromDate?: string
+    readonly toDate?: string
+    readonly recursive?: boolean
+  }): Promise<FileSearchResult> {
+    const qs = new URLSearchParams({ root: params.rootId })
+    if (params.basePath) qs.set('path', params.basePath)
+    if (params.keyword) qs.set('q', params.keyword)
+    if (params.kind && params.kind !== 'all') qs.set('kind', params.kind)
+    if (params.minSizeMB) qs.set('minSizeMB', params.minSizeMB)
+    if (params.maxSizeMB) qs.set('maxSizeMB', params.maxSizeMB)
+    if (params.fromDate) qs.set('fromDate', params.fromDate)
+    if (params.toDate) qs.set('toDate', params.toDate)
+    if (params.recursive === false) qs.set('recursive', 'false')
+    const raw = await requestJSON(`/api/files/search?${qs.toString()}`)
+    return parseFileSearchResult(raw)
+  },
+
+  async copyEntry(params: {
+    readonly fromRootId: string
+    readonly fromRel: string
+    readonly toRootId: string
+    readonly toDirRel: string
+  }): Promise<void> {
+    await requestJSON('/api/files/copy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async extractZip(params: {
+    readonly rootId: string
+    readonly relPath: string
+    readonly toDirRel?: string
+  }): Promise<void> {
+    await requestJSON('/api/files/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async statFile(params: { readonly rootId: string; readonly relPath: string }): Promise<FileStatInfo> {
+    const qs = new URLSearchParams({ root: params.rootId, path: params.relPath })
+    const raw = await requestJSON(`/api/files/stat?${qs.toString()}`)
+    return parseFileStatInfo(raw)
+  },
+
+  async restoreFromRecycle(params: { readonly rootId: string; readonly relPath: string }): Promise<void> {
+    await requestJSON('/api/files/recycle/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async emptyRecycle(rootId: string): Promise<void> {
+    await requestJSON('/api/files/recycle/empty', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rootId }),
+    })
+  },
+
+  async fetchSystemInfo(): Promise<SystemInfo> {
+    const raw = await requestJSON('/api/system/info')
+    return parseSystemInfo(raw)
+  },
+
+  async fetchAuditLogs(params?: { readonly category?: string; readonly q?: string }): Promise<readonly AuditLogEntry[]> {
+    const qs = new URLSearchParams()
+    if (params?.category && params.category !== 'all') qs.set('category', params.category)
+    if (params?.q) qs.set('q', params.q)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    const raw = await requestJSON(`/api/logs/audit${suffix}`)
+    return parseAuditLogs(raw)
+  },
+
+  async clearAuditLogs(): Promise<void> {
+    await requestJSON('/api/logs/audit', { method: 'DELETE' })
+  },
+
+  async fetchSystemLogs(params?: { readonly lines?: number; readonly q?: string }): Promise<SystemLogsResult> {
+    const qs = new URLSearchParams()
+    if (params?.lines) qs.set('lines', String(params.lines))
+    if (params?.q) qs.set('q', params.q)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    const raw = await requestJSON(`/api/logs/system${suffix}`)
+    return parseSystemLogsResult(raw)
   },
 
   async readTextFile(params: { readonly rootId: string; readonly relPath: string }): Promise<TextDocument> {

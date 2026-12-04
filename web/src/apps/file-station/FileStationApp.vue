@@ -15,21 +15,33 @@ import {
   Share2,
   Pencil,
   Trash2,
+  ChevronLeft,
   ChevronRight,
+  ChevronDown,
   FilePlus2,
   Settings2,
   Lock,
   Search,
   ArrowUp,
   ArrowDown,
+  ArrowUpDown,
+  ClipboardPaste,
+  Copy,
+  FolderOpen,
+  Info,
+  Link2,
+  PackageOpen,
+  RotateCcw,
+  Scissors,
   X,
 } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
 import { useDesktopStore } from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
+import { useSettingsStore } from '../../stores/settings'
 import { useTasksStore } from '../../stores/tasks'
-import type { FileEntry, FileKind, MountRoot } from '../../types/api'
+import type { FileEntry, FileKind, FileStatInfo, MountRoot } from '../../types/api'
 import {
   emitDsmFilesChanged,
   hasDsmFileDragData,
@@ -50,11 +62,26 @@ const props = defineProps<{
 const authStore = useAuthStore()
 const desktopStore = useDesktopStore()
 const mountsStore = useMountsStore()
+const settingsStore = useSettingsStore()
 const tasksStore = useTasksStore()
 
-type SortField = 'name' | 'size' | 'modTime'
+type SortField = 'name' | 'size' | 'type' | 'modTime'
 type SortDir = 'asc' | 'desc'
+type ToolbarMenu = 'none' | 'create' | 'upload' | 'action' | 'tools'
 
+interface NavLocation {
+  readonly rootId: string
+  readonly relPath: string
+}
+
+interface ContextMenuState {
+  readonly open: boolean
+  readonly x: number
+  readonly y: number
+  readonly mode: 'entry' | 'blank'
+}
+
+const containerRef = ref<HTMLElement | null>(null)
 const roots = ref<readonly MountRoot[]>([])
 const currentRootId = ref('')
 const currentRelPath = ref('')
@@ -72,6 +99,54 @@ const dragKind = ref<'none' | 'os-files' | 'dsm-entry'>('none')
 const dropTargetFolderRel = ref<string | null>(null)
 const dropTargetRootId = ref<string | null>(null)
 const movingItem = ref(false)
+
+// Navigation history (< >)
+const navHistory = ref<readonly NavLocation[]>([])
+const navIndex = ref(-1)
+
+// Expandable sidebar folder tree
+const serverTreeExpanded = ref(true)
+const expandedRoots = ref<Record<string, boolean>>({})
+const rootSubfolders = ref<Record<string, readonly FileEntry[]>>({})
+
+// Toolbar dropdown & right-click context menu
+const openMenu = ref<ToolbarMenu>('none')
+const contextMenu = ref<ContextMenuState>({ open: false, x: 0, y: 0, mode: 'blank' })
+
+// Advanced search state
+const advSearchOpen = ref(false)
+const advSearchActive = ref(false)
+const advSearchTruncated = ref(false)
+const advSearchEntries = ref<readonly FileEntry[]>([])
+const advKeyword = ref('')
+const advKind = ref('all')
+const advMinSizeMB = ref('')
+const advMaxSizeMB = ref('')
+const advFromDate = ref('')
+const advToDate = ref('')
+const advRecursive = ref(true)
+
+// Clipboard (Copy / Cut / Paste)
+const clipboard = ref<{
+  readonly mode: 'copy' | 'cut'
+  readonly rootId: string
+  readonly items: readonly FileEntry[]
+} | null>(null)
+
+// Properties modal
+const propModalOpen = ref(false)
+const propLoading = ref(false)
+const propInfo = ref<FileStatInfo | null>(null)
+const permanentDeleteChecked = ref(false)
+
+const isInRecycleBin = computed(
+  () => currentRelPath.value === '#recycle' || currentRelPath.value.startsWith('#recycle/'),
+)
+
+const canExtractSelected = computed(() => {
+  const e = selectedEntry.value
+  return !!e && !e.isDir && e.name.toLowerCase().endsWith('.zip') && !currentReadOnly.value
+})
 
 const uploadProgress = computed<{
   readonly active: boolean
@@ -101,11 +176,46 @@ type DialogState =
 const dialog = ref<DialogState>({ kind: 'none' })
 const shareTarget = ref<{ readonly rootId: string; readonly relPath: string; readonly name: string } | null>(null)
 
+const canGoBack = computed(() => navIndex.value > 0)
+const canGoForward = computed(() => navIndex.value >= 0 && navIndex.value < navHistory.value.length - 1)
+
+function fileTypeLabel(entry: FileEntry): string {
+  if (entry.isDir) return '폴더'
+  const dot = entry.name.lastIndexOf('.')
+  if (dot > 0 && dot < entry.name.length - 1) {
+    const ext = entry.name.slice(dot + 1).toUpperCase()
+    if (ext.length <= 8) {
+      return `${ext} 파일`
+    }
+  }
+  switch (entry.kind) {
+    case 'video':
+      return '동영상 파일'
+    case 'audio':
+      return '오디오 파일'
+    case 'image':
+      return '이미지 파일'
+    case 'code':
+      return '텍스트 파일'
+    case 'archive':
+      return '압축 파일'
+    case 'dir':
+      return '폴더'
+    case 'file':
+      return '파일'
+    default: {
+      const _exhaustive: never = entry.kind
+      return _exhaustive
+    }
+  }
+}
+
 const visibleEntries = computed<readonly FileEntry[]>(() => {
+  const baseList = advSearchActive.value ? advSearchEntries.value : entries.value
   const q = searchQuery.value.trim().toLowerCase()
   const filtered = q
-    ? entries.value.filter((entry) => entry.name.toLowerCase().includes(q))
-    : entries.value.slice()
+    ? baseList.filter((entry) => entry.name.toLowerCase().includes(q))
+    : baseList.slice()
 
   const dirMul = sortDir.value === 'asc' ? 1 : -1
   return filtered.slice().sort((a, b) => {
@@ -115,6 +225,8 @@ const visibleEntries = computed<readonly FileEntry[]>(() => {
     switch (sortField.value) {
       case 'size':
         return (a.size - b.size) * dirMul
+      case 'type':
+        return fileTypeLabel(a).localeCompare(fileTypeLabel(b), 'ko') * dirMul
       case 'modTime':
         return (a.modTime - b.modTime) * dirMul
       case 'name':
@@ -126,9 +238,10 @@ const visibleEntries = computed<readonly FileEntry[]>(() => {
 
 const selectedPathSet = computed(() => new Set(selectedPaths.value))
 
-const selectedEntries = computed<readonly FileEntry[]>(() =>
-  entries.value.filter((e) => selectedPathSet.value.has(e.relPath)),
-)
+const selectedEntries = computed<readonly FileEntry[]>(() => {
+  const baseList = advSearchActive.value ? advSearchEntries.value : entries.value
+  return baseList.filter((e) => selectedPathSet.value.has(e.relPath))
+})
 
 const selectedEntry = computed<FileEntry | null>(() => {
   if (selectedEntries.value.length !== 1) return null
@@ -139,12 +252,193 @@ const allVisibleSelected = computed(
   () => visibleEntries.value.length > 0 && visibleEntries.value.every((e) => selectedPathSet.value.has(e.relPath)),
 )
 
+function closePopups(): void {
+  openMenu.value = 'none'
+  advSearchOpen.value = false
+  if (contextMenu.value.open) {
+    contextMenu.value = { open: false, x: 0, y: 0, mode: 'blank' }
+  }
+}
+
+async function runAdvancedSearch(): Promise<void> {
+  if (!currentRootId.value) return
+  advSearchOpen.value = false
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const res = await api.searchFiles({
+      rootId: currentRootId.value,
+      basePath: currentRelPath.value,
+      keyword: advKeyword.value.trim() || searchQuery.value.trim(),
+      kind: advKind.value,
+      minSizeMB: advMinSizeMB.value.trim(),
+      maxSizeMB: advMaxSizeMB.value.trim(),
+      fromDate: advFromDate.value,
+      toDate: advToDate.value,
+      recursive: advRecursive.value,
+    })
+    advSearchEntries.value = res.entries
+    advSearchTruncated.value = res.truncated
+    advSearchActive.value = true
+    selectedPaths.value = []
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '고급 검색에 실패했습니다.'
+  } finally {
+    loading.value = false
+  }
+}
+
+function exitAdvancedSearch(): void {
+  advSearchActive.value = false
+  advSearchEntries.value = []
+  advSearchTruncated.value = false
+  advKeyword.value = ''
+  advKind.value = 'all'
+  advMinSizeMB.value = ''
+  advMaxSizeMB.value = ''
+  advFromDate.value = ''
+  advToDate.value = ''
+  advRecursive.value = true
+}
+
+function copySelectionToClipboard(mode: 'copy' | 'cut'): void {
+  closePopups()
+  if (!currentRootId.value || selectedEntries.value.length === 0) return
+  clipboard.value = {
+    mode,
+    rootId: currentRootId.value,
+    items: selectedEntries.value.slice(),
+  }
+}
+
+async function pasteClipboardHere(): Promise<void> {
+  closePopups()
+  const cb = clipboard.value
+  if (!cb || !currentRootId.value || currentReadOnly.value) return
+  errorMessage.value = ''
+  const total = cb.items.length
+  const taskId = tasksStore.startTask({
+    kind: 'move',
+    title: cb.mode === 'copy' ? `파일 복사 (${total}개)` : `파일 이동 (${total}개)`,
+    detail: `${currentRootId.value}${currentRelPath.value ? `/${currentRelPath.value}` : ''}`,
+    progress: 0,
+  })
+  const affected = new Set<string>([currentRootId.value, cb.rootId])
+  try {
+    for (let i = 0; i < total; i++) {
+      const item = cb.items[i]
+      if (!item) continue
+      if (cb.mode === 'copy') {
+        await api.copyEntry({
+          fromRootId: cb.rootId,
+          fromRel: item.relPath,
+          toRootId: currentRootId.value,
+          toDirRel: currentRelPath.value,
+        })
+      } else {
+        await api.moveEntry({
+          fromRootId: cb.rootId,
+          fromRel: item.relPath,
+          toRootId: currentRootId.value,
+          toDirRel: currentRelPath.value,
+        })
+      }
+      tasksStore.updateTask(taskId, { progress: Math.round(((i + 1) / total) * 100) })
+    }
+    if (cb.mode === 'cut') {
+      clipboard.value = null
+    }
+    tasksStore.finishTask(taskId, `${total}개 항목 완료`)
+    emitDsmFilesChanged(Array.from(affected))
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '붙여넣기에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
+    emitDsmFilesChanged(Array.from(affected))
+  }
+}
+
+async function extractSelectedZip(): Promise<void> {
+  closePopups()
+  const entry = selectedEntry.value
+  if (!entry || !currentRootId.value || currentReadOnly.value) return
+  errorMessage.value = ''
+  const taskId = tasksStore.startTask({
+    kind: 'zip',
+    title: `ZIP 압축 해제 (${entry.name})`,
+    detail: currentRootId.value,
+    progress: null,
+  })
+  try {
+    await api.extractZip({
+      rootId: currentRootId.value,
+      relPath: entry.relPath,
+    })
+    tasksStore.finishTask(taskId, '압축 해제 완료')
+    emitDsmFilesChanged([currentRootId.value])
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'ZIP 압축 해제에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
+  }
+}
+
+async function openPropertiesModal(): Promise<void> {
+  closePopups()
+  if (!currentRootId.value) return
+  const targetRel = selectedEntry.value ? selectedEntry.value.relPath : currentRelPath.value
+  propModalOpen.value = true
+  propLoading.value = true
+  propInfo.value = null
+  try {
+    propInfo.value = await api.statFile({ rootId: currentRootId.value, relPath: targetRel })
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '속성 조회에 실패했습니다.'
+    propModalOpen.value = false
+  } finally {
+    propLoading.value = false
+  }
+}
+
+async function restoreSelectedFromRecycle(): Promise<void> {
+  closePopups()
+  if (!currentRootId.value || selectedEntries.value.length === 0) return
+  errorMessage.value = ''
+  try {
+    for (const item of selectedEntries.value) {
+      await api.restoreFromRecycle({ rootId: currentRootId.value, relPath: item.relPath })
+    }
+    emitDsmFilesChanged([currentRootId.value])
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '복원에 실패했습니다.'
+  }
+}
+
+async function handleEmptyRecycleBin(): Promise<void> {
+  closePopups()
+  if (!currentRootId.value || currentReadOnly.value) return
+  if (!window.confirm('이 공유 폴더의 휴지통(#recycle)을 영구적으로 비우시겠습니까?')) return
+  errorMessage.value = ''
+  try {
+    await api.emptyRecycle(currentRootId.value)
+    await loadDirectory(currentRootId.value, '')
+    emitDsmFilesChanged([currentRootId.value])
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '휴지통 비우기에 실패했습니다.'
+  }
+}
+
+function toggleToolbarMenu(menu: ToolbarMenu): void {
+  contextMenu.value = { open: false, x: 0, y: 0, mode: 'blank' }
+  openMenu.value = openMenu.value === menu ? 'none' : menu
+}
+
 function toggleSort(field: SortField): void {
   if (sortField.value === field) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
     sortField.value = field
-    sortDir.value = field === 'name' ? 'asc' : 'desc'
+    sortDir.value = field === 'name' || field === 'type' ? 'asc' : 'desc'
   }
 }
 
@@ -168,6 +462,7 @@ function toggleCheckbox(entry: FileEntry): void {
 }
 
 function handleRowClick(ev: MouseEvent, entry: FileEntry): void {
+  closePopups()
   if (ev.shiftKey && lastSelectedRelPath.value) {
     const list = visibleEntries.value
     const fromIdx = list.findIndex((e) => e.relPath === lastSelectedRelPath.value)
@@ -189,6 +484,40 @@ function handleRowClick(ev: MouseEvent, entry: FileEntry): void {
   lastSelectedRelPath.value = entry.relPath
 }
 
+function openContextMenuAt(ev: MouseEvent, mode: 'entry' | 'blank'): void {
+  openMenu.value = 'none'
+  const box = containerRef.value?.getBoundingClientRect()
+  const menuW = 200
+  const menuH = mode === 'entry' ? 240 : 150
+  const relX = box ? ev.clientX - box.left : ev.clientX
+  const relY = box ? ev.clientY - box.top : ev.clientY
+  const maxX = box ? Math.max(8, box.width - menuW - 8) : relX
+  const maxY = box ? Math.max(8, box.height - menuH - 8) : relY
+  contextMenu.value = {
+    open: true,
+    x: Math.min(Math.max(8, relX), maxX),
+    y: Math.min(Math.max(8, relY), maxY),
+    mode,
+  }
+}
+
+function handleRowContextMenu(ev: MouseEvent, entry: FileEntry): void {
+  ev.preventDefault()
+  ev.stopPropagation()
+  if (!selectedPathSet.value.has(entry.relPath)) {
+    selectedPaths.value = [entry.relPath]
+    lastSelectedRelPath.value = entry.relPath
+  }
+  openContextMenuAt(ev, 'entry')
+}
+
+function handleBlankContextMenu(ev: MouseEvent): void {
+  ev.preventDefault()
+  if (!currentRootId.value) return
+  clearSelection()
+  openContextMenuAt(ev, 'blank')
+}
+
 function clearSelection(): void {
   selectedPaths.value = []
   lastSelectedRelPath.value = null
@@ -203,8 +532,31 @@ const breadcrumbs = computed(() => {
   }))
 })
 
-async function loadDirectory(rootId: string, relPath: string): Promise<void> {
+async function fetchRootSubfolders(rootId: string): Promise<void> {
+  try {
+    const res = await api.listFiles({ rootId, relPath: '' })
+    rootSubfolders.value = {
+      ...rootSubfolders.value,
+      [rootId]: res.entries
+        .filter((e) => e.isDir)
+        .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true, sensitivity: 'base' })),
+    }
+  } catch {
+    return
+  }
+}
+
+async function toggleExpandRoot(rootId: string): Promise<void> {
+  const next = !expandedRoots.value[rootId]
+  expandedRoots.value = { ...expandedRoots.value, [rootId]: next }
+  if (next) {
+    await fetchRootSubfolders(rootId)
+  }
+}
+
+async function loadDirectory(rootId: string, relPath: string, pushHistory = true): Promise<void> {
   if (!rootId) return
+  closePopups()
   loading.value = true
   errorMessage.value = ''
   try {
@@ -216,6 +568,32 @@ async function loadDirectory(rootId: string, relPath: string): Promise<void> {
     selectedPaths.value = []
     lastSelectedRelPath.value = null
     searchQuery.value = ''
+    advSearchActive.value = false
+    advSearchEntries.value = []
+
+    if (res.relPath === '') {
+      rootSubfolders.value = {
+        ...rootSubfolders.value,
+        [res.rootId]: res.entries
+          .filter((e) => e.isDir)
+          .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true, sensitivity: 'base' })),
+      }
+    } else if (!expandedRoots.value[res.rootId]) {
+      expandedRoots.value = { ...expandedRoots.value, [res.rootId]: true }
+      if (!rootSubfolders.value[res.rootId]) {
+        void fetchRootSubfolders(res.rootId)
+      }
+    }
+
+    if (pushHistory) {
+      const cur = navHistory.value[navIndex.value]
+      if (!cur || cur.rootId !== res.rootId || cur.relPath !== res.relPath) {
+        const sliced = navHistory.value.slice(0, navIndex.value + 1)
+        navHistory.value = [...sliced, { rootId: res.rootId, relPath: res.relPath }]
+        navIndex.value = navHistory.value.length - 1
+      }
+    }
+
     const rootName = roots.value.find((r) => r.id === res.rootId)?.name ?? res.rootId
     const suffix = res.relPath ? ` / ${res.relPath}` : ''
     desktopStore.setWindowTitle({
@@ -226,6 +604,24 @@ async function loadDirectory(rootId: string, relPath: string): Promise<void> {
     errorMessage.value = err instanceof Error ? err.message : '디렉토리 조회 실패'
   } finally {
     loading.value = false
+  }
+}
+
+function goBack(): void {
+  if (!canGoBack.value) return
+  navIndex.value -= 1
+  const target = navHistory.value[navIndex.value]
+  if (target) {
+    void loadDirectory(target.rootId, target.relPath, false)
+  }
+}
+
+function goForward(): void {
+  if (!canGoForward.value) return
+  navIndex.value += 1
+  const target = navHistory.value[navIndex.value]
+  if (target) {
+    void loadDirectory(target.rootId, target.relPath, false)
   }
 }
 
@@ -254,16 +650,29 @@ async function refreshRoots(preferredRoot?: string, preferredPath?: string): Pro
 
 let unsubscribeFilesChanged: (() => void) | null = null
 
+function handleKeydown(ev: KeyboardEvent): void {
+  if (ev.key === 'Escape') {
+    closePopups()
+  }
+}
+
 onMounted(() => {
   void refreshRoots(props.initialRootId, props.initialPath)
+  window.addEventListener('keydown', handleKeydown)
   unsubscribeFilesChanged = onDsmFilesChanged(({ roots: changedRoots }) => {
     if (currentRootId.value && changedRoots.includes(currentRootId.value)) {
-      void loadDirectory(currentRootId.value, currentRelPath.value)
+      void loadDirectory(currentRootId.value, currentRelPath.value, false)
+    }
+    for (const rId of changedRoots) {
+      if (expandedRoots.value[rId]) {
+        void fetchRootSubfolders(rId)
+      }
     }
   })
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
   if (unsubscribeFilesChanged) {
     unsubscribeFilesChanged()
     unsubscribeFilesChanged = null
@@ -278,13 +687,35 @@ watch(
 )
 
 function openMountManager(): void {
+  closePopups()
   desktopStore.openWindow({
     title: '마운트 관리',
     payload: { kind: 'mounts' },
   })
 }
 
+function openShareManager(): void {
+  closePopups()
+  desktopStore.openWindow({
+    title: '공유 링크 관리',
+    payload: { kind: 'shares' },
+  })
+}
+
+function openSettingsApp(): void {
+  closePopups()
+  if (authStore.accessTier === 'private') {
+    openMountManager()
+    return
+  }
+  desktopStore.openWindow({
+    title: '설정',
+    payload: { kind: 'settings' },
+  })
+}
+
 function handleOpenEntry(entry: FileEntry): void {
+  closePopups()
   if (entry.isDir) {
     void loadDirectory(currentRootId.value, entry.relPath)
     return
@@ -329,6 +760,7 @@ function handleOpenEntry(entry: FileEntry): void {
 }
 
 function openSelectedInEditor(): void {
+  closePopups()
   const entry = selectedEntry.value
   if (!entry || entry.isDir) return
   desktopStore.openWindow({
@@ -343,6 +775,7 @@ function openSelectedInEditor(): void {
 }
 
 function handleEntryDragStart(ev: DragEvent, entry: FileEntry): void {
+  closePopups()
   if (!currentRootId.value) return
   const rootId = currentRootId.value
   const draggingSet =
@@ -366,17 +799,21 @@ function handleEntryDragStart(ev: DragEvent, entry: FileEntry): void {
 }
 
 function openRenameDialog(): void {
+  closePopups()
   const entry = selectedEntry.value
   if (!entry || currentReadOnly.value) return
   dialog.value = { kind: 'rename', entry, value: entry.name }
 }
 
 function openDeleteDialog(): void {
+  closePopups()
   if (selectedEntries.value.length === 0 || currentReadOnly.value) return
+  permanentDeleteChecked.value = isInRecycleBin.value
   dialog.value = { kind: 'delete', entries: selectedEntries.value }
 }
 
 function uploadFiles(fileList: FileList | readonly File[]): void {
+  closePopups()
   const arr = Array.from(fileList)
   if (arr.length === 0 || !currentRootId.value) return
   errorMessage.value = ''
@@ -390,7 +827,7 @@ function uploadFiles(fileList: FileList | readonly File[]): void {
 function handleFileInputChange(ev: Event): void {
   const input = ev.target
   if (input instanceof HTMLInputElement && input.files) {
-    void uploadFiles(input.files)
+    uploadFiles(input.files)
     input.value = ''
   }
 }
@@ -486,57 +923,45 @@ function handleRootDragOver(ev: DragEvent): void {
   }
   if (ev.dataTransfer?.types.includes('Files')) {
     ev.preventDefault()
-    if (ev.dataTransfer) {
-      ev.dataTransfer.dropEffect = 'copy'
-    }
     dragKind.value = 'os-files'
   }
 }
 
 function handleRootDragLeave(ev: DragEvent): void {
-  if (
-    ev.currentTarget instanceof HTMLElement &&
-    ev.relatedTarget instanceof Node &&
-    ev.currentTarget.contains(ev.relatedTarget)
-  ) {
+  const current = ev.currentTarget
+  const related = ev.relatedTarget
+  if (current instanceof Node && related instanceof Node && current.contains(related)) {
     return
   }
   clearDragIndicators()
 }
 
 function handleDrop(ev: DragEvent): void {
-  const isDsmDrag = hasDsmFileDragData(ev.dataTransfer)
+  ev.preventDefault()
+  const payload = readDsmFileDragData(ev.dataTransfer)
   clearDragIndicators()
 
-  if (isDsmDrag) {
-    ev.preventDefault()
-    const payload = readDsmFileDragData(ev.dataTransfer)
-    if (!payload || !currentRootId.value) return
-    if (currentReadOnly.value) {
-      errorMessage.value = '읽기 전용으로 마운트된 폴더로는 이동할 수 없습니다.'
+  if (payload) {
+    if (!currentRootId.value || currentReadOnly.value) {
+      errorMessage.value = '읽기 전용 폴더로는 이동할 수 없습니다.'
       return
     }
     void moveDraggedEntry(payload, currentRootId.value, currentRelPath.value)
     return
   }
 
+  if (currentReadOnly.value) {
+    errorMessage.value = '읽기 전용 폴더에는 업로드할 수 없습니다.'
+    return
+  }
   if (ev.dataTransfer?.files && ev.dataTransfer.files.length > 0) {
-    ev.preventDefault()
-    if (currentReadOnly.value) {
-      errorMessage.value = '읽기 전용으로 마운트된 폴더에는 업로드할 수 없습니다.'
-      return
-    }
-    void uploadFiles(ev.dataTransfer.files)
+    uploadFiles(ev.dataTransfer.files)
   }
 }
 
 function handleFolderRowDragOver(ev: DragEvent, entry: FileEntry): void {
-  if (!entry.isDir || !hasDsmFileDragData(ev.dataTransfer)) {
-    if (dropTargetFolderRel.value !== null) {
-      dropTargetFolderRel.value = null
-    }
-    return
-  }
+  if (!entry.isDir || currentReadOnly.value) return
+  if (!hasDsmFileDragData(ev.dataTransfer)) return
   ev.preventDefault()
   ev.stopPropagation()
   if (ev.dataTransfer) {
@@ -544,7 +969,6 @@ function handleFolderRowDragOver(ev: DragEvent, entry: FileEntry): void {
   }
   dragKind.value = 'dsm-entry'
   dropTargetFolderRel.value = entry.relPath
-  dropTargetRootId.value = null
 }
 
 function handleFolderRowDragLeave(entry: FileEntry): void {
@@ -554,16 +978,12 @@ function handleFolderRowDragLeave(entry: FileEntry): void {
 }
 
 function handleFolderRowDrop(ev: DragEvent, entry: FileEntry): void {
-  if (!entry.isDir || !hasDsmFileDragData(ev.dataTransfer)) return
+  if (!entry.isDir) return
+  const payload = readDsmFileDragData(ev.dataTransfer)
+  if (!payload) return
   ev.preventDefault()
   ev.stopPropagation()
-  const payload = readDsmFileDragData(ev.dataTransfer)
   clearDragIndicators()
-  if (!payload || !currentRootId.value) return
-  if (currentReadOnly.value) {
-    errorMessage.value = '읽기 전용으로 마운트된 폴더로는 이동할 수 없습니다.'
-    return
-  }
   void moveDraggedEntry(payload, currentRootId.value, entry.relPath)
 }
 
@@ -573,9 +993,10 @@ function handleSidebarRootDragOver(ev: DragEvent, root: MountRoot): void {
   if (ev.dataTransfer) {
     ev.dataTransfer.dropEffect = root.readOnly ? 'none' : 'move'
   }
-  dragKind.value = 'dsm-entry'
-  dropTargetRootId.value = root.id
-  dropTargetFolderRel.value = null
+  if (!root.readOnly) {
+    dragKind.value = 'dsm-entry'
+    dropTargetRootId.value = root.id
+  }
 }
 
 function handleSidebarRootDragLeave(root: MountRoot): void {
@@ -585,26 +1006,25 @@ function handleSidebarRootDragLeave(root: MountRoot): void {
 }
 
 function handleSidebarRootDrop(ev: DragEvent, root: MountRoot): void {
-  if (!hasDsmFileDragData(ev.dataTransfer)) return
-  ev.preventDefault()
   const payload = readDsmFileDragData(ev.dataTransfer)
-  clearDragIndicators()
   if (!payload) return
+  ev.preventDefault()
+  clearDragIndicators()
   if (root.readOnly) {
-    errorMessage.value = '읽기 전용으로 마운트된 폴더로는 이동할 수 없습니다.'
+    errorMessage.value = '읽기 전용 폴더로는 이동할 수 없습니다.'
     return
   }
   void moveDraggedEntry(payload, root.id, '')
 }
 
-function joinRelPath(base: string, leaf: string): string {
-  const cleanLeaf = leaf.trim().replace(/^\/+|\/+$/g, '')
-  return base ? `${base}/${cleanLeaf}` : cleanLeaf
+function joinRelPath(base: string, name: string): string {
+  const cleanName = name.trim().replace(/^\/+|\/+$/g, '')
+  return base ? `${base}/${cleanName}` : cleanName
 }
 
 async function submitDialog(): Promise<void> {
   const d = dialog.value
-  if (d.kind === 'none') return
+  if (d.kind === 'none' || !currentRootId.value) return
   errorMessage.value = ''
 
   try {
@@ -623,7 +1043,7 @@ async function submitDialog(): Promise<void> {
         content: '',
       })
       dialog.value = { kind: 'none' }
-      await loadDirectory(currentRootId.value, currentRelPath.value)
+      await loadDirectory(currentRootId.value, currentRelPath.value, false)
       desktopStore.openWindow({
         title: `텍스트 편집기 - ${d.value.trim()}`,
         payload: {
@@ -662,6 +1082,7 @@ async function submitDialog(): Promise<void> {
           await api.deleteEntry({
             rootId: currentRootId.value,
             relPath: target.relPath,
+            permanent: permanentDeleteChecked.value || isInRecycleBin.value,
           })
           tasksStore.updateTask(taskId, {
             progress: Math.round(((i + 1) / total) * 100),
@@ -682,6 +1103,7 @@ async function submitDialog(): Promise<void> {
 }
 
 function openShareForSelection(): void {
+  closePopups()
   if (!currentRootId.value) return
   const entry = selectedEntry.value
   if (entry) {
@@ -701,6 +1123,7 @@ function openShareForSelection(): void {
 }
 
 async function downloadSelectionOrFolder(): Promise<void> {
+  closePopups()
   if (!currentRootId.value || downloadingZip.value) return
   if (selectedEntries.value.length > 1) {
     downloadingZip.value = true
@@ -754,22 +1177,22 @@ function iconForKind(kind: FileKind) {
   }
 }
 
-function iconColorForKind(kind: FileKind): string {
+function iconBadgeClass(kind: FileKind): string {
   switch (kind) {
     case 'dir':
-      return 'text-[#f59e0b] fill-[#fde68a]'
-    case 'video':
-      return 'text-[#e11d48]'
-    case 'code':
-      return 'text-[#0572ec]'
-    case 'image':
-      return 'text-[#0284c7]'
+      return 'text-[#f5a623] fill-[#ffd266]'
     case 'audio':
-      return 'text-[#2563eb]'
+      return 'rounded-[3px] bg-[#16a374] p-0.5 text-white'
+    case 'video':
+      return 'rounded-[3px] bg-[#e11d48] p-0.5 text-white'
+    case 'image':
+      return 'rounded-[3px] bg-[#0086e5] p-0.5 text-white'
+    case 'code':
+      return 'text-[#4b5563]'
     case 'archive':
-      return 'text-[#64748b]'
+      return 'text-[#7c3aed]'
     case 'file':
-      return 'text-[#64748b]'
+      return 'text-[#8c98a4]'
     default: {
       const _exhaustive: never = kind
       return _exhaustive
@@ -780,390 +1203,911 @@ function iconColorForKind(kind: FileKind): string {
 
 <template>
   <div
-    class="relative flex h-full w-full flex-col bg-white text-[12px] text-[#1e293b]"
+    ref="containerRef"
+    class="relative flex h-full w-full overflow-hidden bg-white text-[12px] text-[#333f4d]"
+    @click="closePopups"
     @dragover="handleRootDragOver"
     @dragleave="handleRootDragLeave"
     @drop="handleDrop"
   >
-    <div class="flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-[#dce2ea] bg-[#f8fafc] px-2.5 py-1.5">
-      <div class="flex shrink-0 flex-nowrap items-center gap-1.5">
-        <input
-          ref="fileInputRef"
-          type="file"
-          multiple
-          class="hidden"
-          @change="handleFileInputChange"
-        />
+    <input
+      ref="fileInputRef"
+      type="file"
+      multiple
+      class="hidden"
+      @change="handleFileInputChange"
+    />
 
-        <button
-          v-if="!currentReadOnly"
-          type="button"
-          class="dsm-btn dsm-btn-primary"
-          :disabled="!currentRootId"
-          @click="fileInputRef?.click()"
-        >
-          <Upload class="h-3.5 w-3.5" />
-          <span>업로드</span>
-        </button>
-
-        <button
-          v-if="!currentReadOnly"
-          type="button"
-          class="dsm-btn"
-          :disabled="!currentRootId"
-          @click="dialog = { kind: 'mkdir', value: '' }"
-        >
-          <FolderPlus class="h-3.5 w-3.5 text-[#f59e0b]" />
-          <span>새 폴더 생성</span>
-        </button>
-
-        <button
-          v-if="!currentReadOnly"
-          type="button"
-          class="dsm-btn"
-          :disabled="!currentRootId"
-          @click="dialog = { kind: 'new-file', value: '' }"
-        >
-          <FilePlus2 class="h-3.5 w-3.5 text-[#0572ec]" />
-          <span>새 파일</span>
-        </button>
-
-        <span
-          v-if="currentReadOnly"
-          class="inline-flex h-7 items-center gap-1 rounded-[4px] border border-amber-300 bg-amber-50 px-2 text-[11px] font-medium text-amber-800"
-        >
-          <Lock class="h-3 w-3" />
-          <span>읽기 전용</span>
-        </span>
-
+    <!-- Synology DSM 7 Left Folder Tree Sidebar -->
+    <aside class="flex w-52 shrink-0 flex-col border-r border-[#e5e9ef] bg-white">
+      <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
+        <!-- Server Root Tree Header -->
         <button
           type="button"
-          class="dsm-btn"
-          :disabled="!currentRootId"
-          @click="downloadSelectionOrFolder"
+          class="flex w-full cursor-pointer items-center gap-1 rounded-[4px] px-1.5 py-1.5 text-left text-[12.5px] font-bold text-[#2b3643] hover:bg-[#f4f7fa]"
+          @click="serverTreeExpanded = !serverTreeExpanded"
         >
-          <Download class="h-3.5 w-3.5 text-[#475569]" />
-          <span>다운로드</span>
+          <ChevronDown v-if="serverTreeExpanded" class="h-3.5 w-3.5 shrink-0 text-[#5a6776]" />
+          <ChevronRight v-else class="h-3.5 w-3.5 shrink-0 text-[#5a6776]" />
+          <span class="truncate">{{ settingsStore.siteTitle }}</span>
         </button>
 
-        <button
-          type="button"
-          class="dsm-btn"
-          :disabled="!selectedEntry || selectedEntry.isDir"
-          @click="openSelectedInEditor"
-        >
-          <FileCode2 class="h-3.5 w-3.5 text-[#0572ec]" />
-          <span>편집</span>
-        </button>
+        <!-- Mounted Shared Folders Tree -->
+        <nav v-if="serverTreeExpanded" class="mt-0.5 space-y-0.5 pl-2">
+          <div v-for="root in roots" :key="root.id">
+            <div
+              class="flex w-full items-center rounded-[4px] transition-colors"
+              :class="
+                dropTargetRootId === root.id
+                  ? 'bg-[#dbeafe] text-[#0058cc] ring-1 ring-inset ring-[#0086e5]'
+                  : currentRootId === root.id && currentRelPath === ''
+                    ? 'bg-[#e7f3ff] font-medium text-[#1f2937]'
+                    : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+              "
+              @dragover.stop="handleSidebarRootDragOver($event, root)"
+              @dragleave="handleSidebarRootDragLeave(root)"
+              @drop.stop="handleSidebarRootDrop($event, root)"
+            >
+              <button
+                type="button"
+                class="flex h-7 w-6 shrink-0 cursor-pointer items-center justify-center text-[#7f8c9a] hover:text-[#333f4d]"
+                @click.stop="toggleExpandRoot(root.id)"
+              >
+                <ChevronDown v-if="expandedRoots[root.id]" class="h-3.5 w-3.5" />
+                <ChevronRight v-else class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 py-1.5 pr-2 text-left text-[12.5px]"
+                @click="loadDirectory(root.id, '')"
+              >
+                <span class="truncate">{{ root.name }}</span>
+                <Lock v-if="root.readOnly" class="h-3 w-3 shrink-0 text-[#94a3b8]" title="읽기 전용" />
+              </button>
+            </div>
 
-        <button
-          type="button"
-          class="dsm-btn"
-          :disabled="!currentRootId"
-          @click="openShareForSelection"
-        >
-          <Share2 class="h-3.5 w-3.5 text-[#475569]" />
-          <span>공유 링크</span>
-        </button>
+            <!-- Expanded Child Subfolders -->
+            <div v-if="expandedRoots[root.id] && (rootSubfolders[root.id]?.length ?? 0) > 0" class="mt-0.5 space-y-0.5 pl-5">
+              <button
+                v-for="sub in rootSubfolders[root.id]"
+                :key="sub.relPath"
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-1.5 rounded-[4px] px-2 py-1.5 text-left text-[12px] transition-colors"
+                :class="
+                  currentRootId === root.id && (currentRelPath === sub.relPath || currentRelPath.startsWith(`${sub.relPath}/`))
+                    ? 'bg-[#e7f3ff] font-medium text-[#1f2937]'
+                    : 'text-[#4b5563] hover:bg-[#f4f7fa]'
+                "
+                @click="loadDirectory(root.id, sub.relPath)"
+              >
+                <ChevronRight class="h-3 w-3 shrink-0 text-[#94a3b8]" />
+                <span class="truncate">{{ sub.name }}</span>
+              </button>
+            </div>
+          </div>
+        </nav>
       </div>
+    </aside>
 
-      <div class="flex shrink-0 flex-nowrap items-center gap-1.5">
-        <div class="relative shrink-0">
-          <Search class="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-[#94a3b8]" />
+    <!-- Right Main Panel -->
+    <div class="relative flex min-w-0 flex-1 flex-col bg-white">
+      <!-- Top Row 1: Back / Forward / Refresh + Breadcrumb Bar (No Favorites Star) + Search -->
+      <div class="flex shrink-0 items-center gap-2 px-3.5 pt-2.5 pb-1.5">
+        <div class="flex shrink-0 items-center gap-1">
+          <div class="inline-flex overflow-hidden rounded-[4px] bg-[#eef2f6]">
+            <button
+              type="button"
+              class="flex h-[29px] w-7 cursor-pointer items-center justify-center text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937] disabled:cursor-not-allowed disabled:opacity-35"
+              :disabled="!canGoBack"
+              title="뒤로"
+              @click="goBack"
+            >
+              <ChevronLeft class="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              class="flex h-[29px] w-7 cursor-pointer items-center justify-center border-l border-white/70 text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937] disabled:cursor-not-allowed disabled:opacity-35"
+              :disabled="!canGoForward"
+              title="앞으로"
+              @click="goForward"
+            >
+              <ChevronRight class="h-4 w-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="flex h-[29px] w-8 cursor-pointer items-center justify-center rounded-[4px] bg-[#eef2f6] text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937] disabled:opacity-40"
+            :disabled="!currentRootId"
+            title="새로고침"
+            @click="loadDirectory(currentRootId, currentRelPath, false)"
+          >
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+          </button>
+        </div>
+
+        <!-- Clean White Bordered Breadcrumb Path Bar -->
+        <div class="flex h-[29px] min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-[4px] border border-[#d5dbe3] bg-white px-2.5 text-[12px] text-[#333f4d]">
+          <button
+            v-if="currentRootId"
+            type="button"
+            class="shrink-0 cursor-pointer whitespace-nowrap rounded-[3px] px-1 py-0.5 font-medium text-[#2b3643] hover:bg-[#eef2f6]"
+            @click="loadDirectory(currentRootId, '')"
+          >
+            {{ roots.find((r) => r.id === currentRootId)?.name ?? currentRootId }}
+          </button>
+          <span v-else class="shrink-0 text-[#94a3b8]">공유 폴더 없음</span>
+
+          <template v-for="crumb in breadcrumbs" :key="crumb.relPath">
+            <ChevronRight class="h-3.5 w-3.5 shrink-0 text-[#94a3b8]" />
+            <button
+              type="button"
+              class="shrink-0 cursor-pointer whitespace-nowrap rounded-[3px] px-1 py-0.5 text-[#333f4d] hover:bg-[#eef2f6]"
+              @click="loadDirectory(currentRootId, crumb.relPath)"
+            >
+              {{ crumb.name }}
+            </button>
+          </template>
+        </div>
+
+        <!-- Right Search Input with Advanced Search Popover (Matching Synology Guide) -->
+        <div class="relative w-44 shrink-0 sm:w-52" @click.stop>
+          <button
+            type="button"
+            class="absolute top-1/2 left-1.5 z-10 flex h-6 -translate-y-1/2 cursor-pointer items-center gap-0.5 rounded px-1 text-[#0086e5] hover:bg-[#e7f3ff]"
+            title="고급 검색"
+            @click="advSearchOpen = !advSearchOpen; openMenu = 'none'"
+          >
+            <Search class="h-3.5 w-3.5" />
+            <ChevronDown class="h-2.5 w-2.5" />
+          </button>
           <input
             v-model="searchQuery"
             type="text"
-            placeholder="현재 폴더 검색..."
-            class="dsm-input w-40 pr-6 pl-7"
+            placeholder="검색"
+            class="dsm-input w-full pr-6 pl-10"
+            @keydown.enter="runAdvancedSearch"
           />
           <button
             v-if="searchQuery"
             type="button"
-            class="absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer text-[#94a3b8] hover:text-[#475569]"
-            title="검색어 지우기"
+            class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-[#94a3b8] hover:text-[#4b5563]"
             @click="searchQuery = ''"
           >
             <X class="h-3 w-3" />
           </button>
+
+          <!-- Synology Advanced Search Popover -->
+          <form
+            v-if="advSearchOpen"
+            class="absolute top-[34px] right-0 z-50 w-72 space-y-3 rounded-[5px] border border-[#c6ced9] bg-white p-4 text-[12px] text-[#333f4d] shadow-[0_12px_32px_rgba(0,0,0,0.22)]"
+            @submit.prevent="runAdvancedSearch"
+          >
+            <div class="flex items-center justify-between border-b border-[#e5e9ef] pb-2">
+              <span class="font-semibold text-[#1f2937]">고급 검색</span>
+              <button
+                type="button"
+                class="cursor-pointer text-[#7f8c9a] hover:text-[#1f2937]"
+                @click="advSearchOpen = false"
+              >
+                <X class="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-[11.5px] font-medium text-[#5a6776]">키워드</label>
+              <input v-model="advKeyword" type="text" class="dsm-input w-full" placeholder="파일 또는 폴더명" />
+            </div>
+
+            <label class="flex cursor-pointer items-center gap-2 text-[11.5px] text-[#333f4d]">
+              <input v-model="advRecursive" type="checkbox" class="h-3.5 w-3.5 accent-[#0086e5]" />
+              <span>하위 폴더 모두 포함</span>
+            </label>
+
+            <div>
+              <label class="mb-1 block text-[11.5px] font-medium text-[#5a6776]">파일 유형</label>
+              <select v-model="advKind" class="dsm-select w-full">
+                <option value="all">모두</option>
+                <option value="dir">폴더</option>
+                <option value="video">동영상</option>
+                <option value="audio">오디오</option>
+                <option value="image">이미지</option>
+                <option value="code">문서 / 코드</option>
+                <option value="archive">압축 파일</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-[11.5px] font-medium text-[#5a6776]">수정한 날짜</label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <input v-model="advFromDate" type="date" class="dsm-input w-full !px-1.5 text-[11px]" />
+                <input v-model="advToDate" type="date" class="dsm-input w-full !px-1.5 text-[11px]" />
+              </div>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-[11.5px] font-medium text-[#5a6776]">크기 (MB)</label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <input v-model="advMinSizeMB" type="number" min="0" step="0.1" class="dsm-input w-full" placeholder="최소" />
+                <input v-model="advMaxSizeMB" type="number" min="0" step="0.1" class="dsm-input w-full" placeholder="최대" />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" class="dsm-btn" @click="exitAdvancedSearch(); advSearchOpen = false">
+                초기화
+              </button>
+              <button type="submit" class="dsm-btn dsm-btn-primary">
+                검색
+              </button>
+            </div>
+          </form>
         </div>
+      </div>
+
+      <!-- Top Row 2: Synology Flat Action Dropdowns (Create, Upload, Action, Tools, Settings) -->
+      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-[#e5e9ef] px-3.5 pb-2.5">
+        <div class="flex flex-wrap items-center gap-1.5" @click.stop>
+          <!-- Create Dropdown -->
+          <div class="relative">
+            <button
+              type="button"
+              class="dsm-btn"
+              :disabled="!currentRootId || currentReadOnly"
+              @click="toggleToolbarMenu('create')"
+            >
+              <span>생성</span>
+              <ChevronDown class="h-3 w-3 text-[#7f8c9a]" />
+            </button>
+            <div
+              v-if="openMenu === 'create'"
+              class="absolute top-[33px] left-0 z-40 w-44 rounded-[4px] border border-[#c6ced9] bg-white py-1 shadow-[0_8px_24px_rgba(0,0,0,0.16)]"
+            >
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="closePopups(); dialog = { kind: 'mkdir', value: '' }"
+              >
+                <FolderPlus class="h-3.5 w-3.5 text-[#f5a623]" />
+                <span>새 폴더 생성</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="closePopups(); dialog = { kind: 'new-file', value: '' }"
+              >
+                <FilePlus2 class="h-3.5 w-3.5 text-[#0086e5]" />
+                <span>새 텍스트 파일</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Upload Dropdown -->
+          <div class="relative">
+            <button
+              type="button"
+              class="dsm-btn"
+              :disabled="!currentRootId || currentReadOnly"
+              @click="toggleToolbarMenu('upload')"
+            >
+              <span>업로드</span>
+              <ChevronDown class="h-3 w-3 text-[#7f8c9a]" />
+            </button>
+            <div
+              v-if="openMenu === 'upload'"
+              class="absolute top-[33px] left-0 z-40 w-44 rounded-[4px] border border-[#c6ced9] bg-white py-1 shadow-[0_8px_24px_rgba(0,0,0,0.16)]"
+            >
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="closePopups(); fileInputRef?.click()"
+              >
+                <Upload class="h-3.5 w-3.5 text-[#0086e5]" />
+                <span>파일 업로드...</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Action Dropdown -->
+          <div class="relative">
+            <button
+              type="button"
+              class="dsm-btn"
+              :disabled="!currentRootId"
+              @click="toggleToolbarMenu('action')"
+            >
+              <span>작업</span>
+              <ChevronDown class="h-3 w-3 text-[#7f8c9a]" />
+            </button>
+            <div
+              v-if="openMenu === 'action'"
+              class="absolute top-[33px] left-0 z-40 w-48 rounded-[4px] border border-[#c6ced9] bg-white py-1 shadow-[0_8px_24px_rgba(0,0,0,0.16)]"
+            >
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="!selectedEntry"
+                @click="selectedEntry && handleOpenEntry(selectedEntry)"
+              >
+                <FolderOpen class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>열기</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="downloadSelectionOrFolder"
+              >
+                <Download class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>{{ selectedEntries.length > 1 ? `ZIP 다운로드 (${selectedEntries.length})` : '다운로드' }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="!selectedEntry || selectedEntry.isDir"
+                @click="openSelectedInEditor"
+              >
+                <FileCode2 class="h-3.5 w-3.5 text-[#0086e5]" />
+                <span>텍스트 편집기로 열기</span>
+              </button>
+              <button
+                v-if="canExtractSelected"
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="extractSelectedZip"
+              >
+                <PackageOpen class="h-3.5 w-3.5 text-[#7c3aed]" />
+                <span>여기에 압축 풀기</span>
+              </button>
+              <div class="my-1 border-t border-[#eef2f6]" />
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="selectedEntries.length === 0"
+                @click="copySelectionToClipboard('copy')"
+              >
+                <Copy class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>복사</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="selectedEntries.length === 0 || currentReadOnly"
+                @click="copySelectionToClipboard('cut')"
+              >
+                <Scissors class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>잘라내기</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="!clipboard || currentReadOnly"
+                @click="pasteClipboardHere"
+              >
+                <ClipboardPaste class="h-3.5 w-3.5 text-[#0086e5]" />
+                <span>여기에 붙여넣기</span>
+              </button>
+              <div class="my-1 border-t border-[#eef2f6]" />
+              <button
+                v-if="isInRecycleBin && selectedEntries.length > 0 && !currentReadOnly"
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#15803d] hover:bg-[#f0fdf4]"
+                @click="restoreSelectedFromRecycle"
+              >
+                <RotateCcw class="h-3.5 w-3.5" />
+                <span>휴지통에서 복원</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="openShareForSelection"
+              >
+                <Share2 class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>공유 링크 생성</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="!selectedEntry || currentReadOnly"
+                @click="openRenameDialog"
+              >
+                <Pencil class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>이름 변경</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="openPropertiesModal"
+              >
+                <Info class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>속성</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#d9304f] hover:bg-[#fff0f2] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="selectedEntries.length === 0 || currentReadOnly"
+                @click="openDeleteDialog"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+                <span>{{ selectedEntries.length > 1 ? `삭제 (${selectedEntries.length})` : '삭제' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Tools Dropdown -->
+          <div class="relative">
+            <button
+              type="button"
+              class="dsm-btn"
+              @click="toggleToolbarMenu('tools')"
+            >
+              <span>도구</span>
+              <ChevronDown class="h-3 w-3 text-[#7f8c9a]" />
+            </button>
+            <div
+              v-if="openMenu === 'tools'"
+              class="absolute top-[33px] left-0 z-40 w-48 rounded-[4px] border border-[#c6ced9] bg-white py-1 shadow-[0_8px_24px_rgba(0,0,0,0.16)]"
+            >
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="openShareManager"
+              >
+                <Link2 class="h-3.5 w-3.5 text-[#0ea5a0]" />
+                <span>공유 링크 관리</span>
+              </button>
+              <button
+                v-if="authStore.accessTier === 'private'"
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="openMountManager"
+              >
+                <Settings2 class="h-3.5 w-3.5 text-[#5a6776]" />
+                <span>마운트 폴더 관리</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Settings Button -->
+          <button type="button" class="dsm-btn" @click="openSettingsApp">
+            <span>설정</span>
+          </button>
+
+          <span
+            v-if="currentReadOnly"
+            class="inline-flex h-[29px] items-center gap-1 rounded-[4px] border border-amber-300 bg-amber-50 px-2 text-[11px] font-medium text-amber-800"
+          >
+            <Lock class="h-3 w-3" />
+            <span>읽기 전용</span>
+          </span>
+        </div>
+
+        <!-- Right Sort Direction Toggle -->
+        <button
+          type="button"
+          class="flex h-[29px] w-8 shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-[#eef2f6] text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937]"
+          title="정렬 방향 전환"
+          @click="sortDir = sortDir === 'asc' ? 'desc' : 'asc'"
+        >
+          <ArrowUpDown class="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <!-- Advanced Search Active Banner -->
+      <div
+        v-if="advSearchActive"
+        class="flex items-center justify-between gap-2 border-b border-[#b6dcfb] bg-[#e7f3ff] px-3.5 py-1.5 text-[12px] text-[#005fa8]"
+      >
+        <span class="truncate font-medium">
+          고급 검색 결과 {{ advSearchEntries.length }}건
+          <template v-if="advSearchTruncated"> (상위 300건만 표시)</template>
+        </span>
+        <button type="button" class="dsm-btn !h-6 !px-2 !text-[11px]" @click="exitAdvancedSearch">
+          검색 종료
+        </button>
+      </div>
+
+      <!-- Recycle Bin Banner -->
+      <div
+        v-if="isInRecycleBin"
+        class="flex items-center justify-between gap-2 border-b border-[#bbf7d0] bg-[#f0fdf4] px-3.5 py-1.5 text-[12px] text-[#15803d]"
+      >
+        <span class="truncate font-medium">
+          휴지통 (#recycle) — 항목을 우클릭해 복원하거나 영구 삭제할 수 있습니다.
+        </span>
+        <button
+          v-if="!currentReadOnly"
+          type="button"
+          class="dsm-btn dsm-btn-danger !h-6 !px-2.5 !text-[11px]"
+          @click="handleEmptyRecycleBin"
+        >
+          휴지통 비우기
+        </button>
+      </div>
+
+      <!-- Inline Upload Progress Bar -->
+      <div
+        v-if="uploadProgress.active"
+        class="flex items-center gap-3 border-b border-[#b6dcfb] bg-[#e7f3ff] px-3.5 py-1.5 text-[12px]"
+      >
+        <span class="truncate font-medium text-[#005fa8]">업로드 중: {{ uploadProgress.fileName }}</span>
+        <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[#cbd5e1]">
+          <div class="h-full bg-[#0086e5] transition-all" :style="{ width: `${uploadProgress.percent}%` }" />
+        </div>
+        <span class="tabular-nums font-medium text-[#005fa8]">{{ uploadProgress.percent }}%</span>
+      </div>
+
+      <!-- Error Bar -->
+      <div
+        v-if="errorMessage"
+        class="border-b border-[#f5c2c7] bg-[#fff5f5] px-3.5 py-1.5 text-[12px] font-medium text-[#d9304f]"
+      >
+        {{ errorMessage }}
+      </div>
+
+      <!-- Main File List Table (Name | Size | File Type | Modified Date) -->
+      <div
+        class="min-h-0 flex-1 overflow-auto bg-white"
+        @click.self="clearSelection"
+        @contextmenu="handleBlankContextMenu"
+      >
+        <table class="w-full table-fixed border-collapse bg-white text-left text-[12.5px]">
+          <thead class="sticky top-0 z-10 h-9 border-b border-[#e5e9ef] bg-white text-[12px] text-[#7f8c9a]">
+            <tr>
+              <th class="w-9 px-2 text-center">
+                <input
+                  type="checkbox"
+                  class="h-3.5 w-3.5 cursor-pointer accent-[#0086e5]"
+                  :checked="allVisibleSelected"
+                  :disabled="visibleEntries.length === 0"
+                  title="전체 선택"
+                  @change="toggleSelectAll"
+                />
+              </th>
+              <th
+                class="cursor-pointer select-none border-r border-[#eef2f6] px-3 font-medium hover:bg-[#f6f8fa]"
+                @click="toggleSort('name')"
+              >
+                <span class="inline-flex items-center gap-1">
+                  <span>이름</span>
+                  <ArrowUp v-if="sortField === 'name' && sortDir === 'asc'" class="h-3 w-3 text-[#0086e5]" />
+                  <ArrowDown v-else-if="sortField === 'name' && sortDir === 'desc'" class="h-3 w-3 text-[#0086e5]" />
+                </span>
+              </th>
+              <th
+                class="w-24 cursor-pointer select-none border-r border-[#eef2f6] px-3 font-medium hover:bg-[#f6f8fa]"
+                @click="toggleSort('size')"
+              >
+                <span class="inline-flex items-center gap-1">
+                  <span>크기</span>
+                  <ArrowUp v-if="sortField === 'size' && sortDir === 'asc'" class="h-3 w-3 text-[#0086e5]" />
+                  <ArrowDown v-else-if="sortField === 'size' && sortDir === 'desc'" class="h-3 w-3 text-[#0086e5]" />
+                </span>
+              </th>
+              <th
+                class="hidden w-28 cursor-pointer select-none border-r border-[#eef2f6] px-3 font-medium hover:bg-[#f6f8fa] md:table-cell"
+                @click="toggleSort('type')"
+              >
+                <span class="inline-flex items-center gap-1">
+                  <span>파일 유형</span>
+                  <ArrowUp v-if="sortField === 'type' && sortDir === 'asc'" class="h-3 w-3 text-[#0086e5]" />
+                  <ArrowDown v-else-if="sortField === 'type' && sortDir === 'desc'" class="h-3 w-3 text-[#0086e5]" />
+                </span>
+              </th>
+              <th
+                class="hidden w-44 cursor-pointer select-none px-3 font-medium hover:bg-[#f6f8fa] sm:table-cell"
+                @click="toggleSort('modTime')"
+              >
+                <span class="inline-flex items-center gap-1">
+                  <span>수정한 날짜</span>
+                  <ArrowUp v-if="sortField === 'modTime' && sortDir === 'asc'" class="h-3 w-3 text-[#0086e5]" />
+                  <ArrowDown v-else-if="sortField === 'modTime' && sortDir === 'desc'" class="h-3 w-3 text-[#0086e5]" />
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!loading && visibleEntries.length === 0">
+              <td colspan="5" class="px-4 py-16 text-center text-[12px] text-[#7f8c9a]">
+                {{
+                  searchQuery.trim()
+                    ? `'${searchQuery.trim()}'에 일치하는 항목이 없습니다.`
+                    : '이 폴더는 비어 있습니다. 파일을 끌어다 놓거나 상단의 업로드 메뉴를 사용하세요.'
+                }}
+              </td>
+            </tr>
+            <tr
+              v-for="entry in visibleEntries"
+              :key="entry.relPath"
+              draggable="true"
+              class="h-[36px] cursor-pointer select-none border-b border-[#f3f6f9] transition-colors"
+              :class="
+                dropTargetFolderRel === entry.relPath
+                  ? 'bg-[#dbeafe] text-[#0058cc] ring-1 ring-inset ring-[#0086e5]'
+                  : selectedPathSet.has(entry.relPath)
+                    ? 'bg-[#e7f3ff] text-[#1f2937]'
+                    : 'text-[#333f4d] hover:bg-[#f6f9fc]'
+              "
+              @dragstart="handleEntryDragStart($event, entry)"
+              @dragover="handleFolderRowDragOver($event, entry)"
+              @dragleave="handleFolderRowDragLeave(entry)"
+              @drop="handleFolderRowDrop($event, entry)"
+              @click="handleRowClick($event, entry)"
+              @dblclick="handleOpenEntry(entry)"
+              @contextmenu="handleRowContextMenu($event, entry)"
+            >
+              <td class="px-2 text-center" @click.stop>
+                <input
+                  type="checkbox"
+                  class="h-3.5 w-3.5 cursor-pointer accent-[#0086e5]"
+                  :checked="selectedPathSet.has(entry.relPath)"
+                  @change="toggleCheckbox(entry)"
+                />
+              </td>
+              <td class="px-3">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <component
+                    :is="iconForKind(entry.kind)"
+                    class="h-4.5 w-4.5 shrink-0"
+                    :class="iconBadgeClass(entry.kind)"
+                  />
+                  <span class="truncate" :title="entry.name">{{ entry.name }}</span>
+                </div>
+              </td>
+              <td class="whitespace-nowrap px-3 tabular-nums text-[#5a6776]">
+                {{ entry.isDir ? '-' : formatBytes(entry.size) }}
+              </td>
+              <td class="hidden whitespace-nowrap px-3 text-[#5a6776] md:table-cell">
+                {{ fileTypeLabel(entry) }}
+              </td>
+              <td class="hidden whitespace-nowrap px-3 tabular-nums text-[#5a6776] sm:table-cell">
+                {{ formatDateTime(entry.modTime) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Bottom Status Bar (Matching Official DSM 7 Right-Aligned Count + Blue Refresh) -->
+      <div class="flex h-8 shrink-0 items-center justify-between gap-3 border-t border-[#e5e9ef] bg-white px-3.5 text-[11.5px] text-[#5a6776]">
+        <span class="truncate">
+          <template v-if="selectedEntries.length > 1">
+            {{ selectedEntries.length }}개 항목 선택됨 (우클릭으로 다운로드 · 삭제)
+          </template>
+          <template v-else-if="selectedEntry">
+            {{ selectedEntry.name }}
+          </template>
+        </span>
+
+        <div class="flex shrink-0 items-center gap-2.5">
+          <span class="whitespace-nowrap tabular-nums">
+            {{ visibleEntries.length }}개 항목
+          </span>
+          <div class="h-3.5 w-px bg-[#e5e9ef]" />
+          <button
+            type="button"
+            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#0086e5] transition-colors hover:bg-[#e7f3ff]"
+            title="새로고침"
+            @click="loadDirectory(currentRootId, currentRelPath, false)"
+          >
+            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Drag & Drop Overlay -->
+      <div
+        v-if="dragKind === 'os-files' || (dragKind === 'dsm-entry' && dropTargetFolderRel === null && dropTargetRootId === null)"
+        class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-[#0086e5] bg-[#e7f3ff]/75"
+      >
+        <div class="rounded-[6px] border border-[#b6dcfb] bg-white px-4 py-2.5 text-[12.5px] font-semibold text-[#005fa8] shadow-md">
+          {{
+            dragKind === 'dsm-entry'
+              ? '여기에 놓아 현재 폴더로 이동'
+              : '여기에 놓아 현재 폴더에 업로드'
+          }}
+        </div>
+      </div>
+    </div>
+
+    <!-- Synology DSM 7 Right-Click Context Menu -->
+    <div
+      v-if="contextMenu.open"
+      class="absolute z-50 w-48 overflow-hidden rounded-[4px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_10px_28px_rgba(0,0,0,0.22)]"
+      :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+      @click.stop
+    >
+      <template v-if="contextMenu.mode === 'entry'">
+        <button
+          v-if="selectedEntry"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="handleOpenEntry(selectedEntry)"
+        >
+          <FolderOpen class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>열기</span>
+        </button>
+
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="downloadSelectionOrFolder"
+        >
+          <Download class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>{{ selectedEntries.length > 1 ? `ZIP 다운로드 (${selectedEntries.length})` : '다운로드' }}</span>
+        </button>
+
+        <button
+          v-if="selectedEntry && !selectedEntry.isDir"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="openSelectedInEditor"
+        >
+          <FileCode2 class="h-3.5 w-3.5 text-[#0086e5]" />
+          <span>텍스트 편집기로 열기</span>
+        </button>
+
+        <button
+          v-if="canExtractSelected"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="extractSelectedZip"
+        >
+          <PackageOpen class="h-3.5 w-3.5 text-[#7c3aed]" />
+          <span>여기에 압축 풀기</span>
+        </button>
+
+        <button
+          v-if="isInRecycleBin && !currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left text-[#15803d] hover:bg-[#f0fdf4]"
+          @click="restoreSelectedFromRecycle"
+        >
+          <RotateCcw class="h-3.5 w-3.5" />
+          <span>복원</span>
+        </button>
+
+        <div class="my-1 border-t border-[#eef2f6]" />
+
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="copySelectionToClipboard('copy')"
+        >
+          <Copy class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>복사</span>
+        </button>
 
         <button
           v-if="!currentReadOnly"
           type="button"
-          class="dsm-btn"
-          :disabled="!selectedEntry"
-          title="이름 변경"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="copySelectionToClipboard('cut')"
+        >
+          <Scissors class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>잘라내기</span>
+        </button>
+
+        <button
+          v-if="clipboard && !currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="pasteClipboardHere"
+        >
+          <ClipboardPaste class="h-3.5 w-3.5 text-[#0086e5]" />
+          <span>여기에 붙여넣기</span>
+        </button>
+
+        <div class="my-1 border-t border-[#eef2f6]" />
+
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="openShareForSelection"
+        >
+          <Share2 class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>공유 링크 생성</span>
+        </button>
+
+        <button
+          v-if="selectedEntry && !currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
           @click="openRenameDialog"
         >
-          <Pencil class="h-3.5 w-3.5 text-[#475569]" />
+          <Pencil class="h-3.5 w-3.5 text-[#5a6776]" />
           <span>이름 변경</span>
         </button>
 
         <button
-          v-if="!currentReadOnly"
           type="button"
-          class="dsm-btn dsm-btn-danger"
-          :disabled="selectedEntries.length === 0"
-          title="삭제"
-          @click="openDeleteDialog"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="openPropertiesModal"
         >
-          <Trash2 class="h-3.5 w-3.5" />
-          <span>{{ selectedEntries.length > 1 ? `삭제 (${selectedEntries.length})` : '삭제' }}</span>
+          <Info class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>속성</span>
         </button>
 
-        <button
-          type="button"
-          class="dsm-btn"
-          :disabled="!currentRootId"
-          title="새로고침"
-          @click="loadDirectory(currentRootId, currentRelPath)"
-        >
-          <RefreshCw class="h-3.5 w-3.5 text-[#475569]" :class="{ 'animate-spin': loading }" />
-        </button>
-      </div>
-    </div>
-
-    <div class="border-b border-[#e2e8f0] bg-white px-2.5 py-1.5">
-      <div class="flex h-7 items-center gap-0.5 overflow-x-auto rounded-[4px] border border-[#cbd5e1] bg-[#f8fafc] px-2 text-[12px] text-[#334155]">
-        <Folder class="mr-1 h-3.5 w-3.5 shrink-0 fill-[#fde68a] text-[#f59e0b]" />
-        <button
-          v-if="currentRootId"
-          type="button"
-          class="shrink-0 cursor-pointer whitespace-nowrap rounded-[3px] px-1.5 py-0.5 font-medium text-[#1e293b] hover:bg-[#e2e8f0]/70"
-          @click="loadDirectory(currentRootId, '')"
-        >
-          {{ roots.find((r) => r.id === currentRootId)?.name ?? currentRootId }}
-        </button>
-        <span v-else class="shrink-0 whitespace-nowrap text-[#94a3b8]">공유 폴더 없음</span>
-
-        <template v-for="crumb in breadcrumbs" :key="crumb.relPath">
-          <ChevronRight class="h-3.5 w-3.5 shrink-0 text-[#94a3b8]" />
+        <template v-if="!currentReadOnly">
+          <div class="my-1 border-t border-[#eef2f6]" />
           <button
             type="button"
-            class="shrink-0 cursor-pointer whitespace-nowrap rounded-[3px] px-1.5 py-0.5 text-[#334155] hover:bg-[#e2e8f0]/70"
-            @click="loadDirectory(currentRootId, crumb.relPath)"
+            class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left text-[#d9304f] hover:bg-[#fff0f2]"
+            @click="openDeleteDialog"
           >
-            {{ crumb.name }}
+            <Trash2 class="h-3.5 w-3.5" />
+            <span>{{ selectedEntries.length > 1 ? `삭제 (${selectedEntries.length})` : '삭제' }}</span>
           </button>
         </template>
-      </div>
+      </template>
+
+      <template v-else>
+        <button
+          v-if="!currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="closePopups(); dialog = { kind: 'mkdir', value: '' }"
+        >
+          <FolderPlus class="h-3.5 w-3.5 text-[#f5a623]" />
+          <span>새 폴더 생성</span>
+        </button>
+        <button
+          v-if="!currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="closePopups(); dialog = { kind: 'new-file', value: '' }"
+        >
+          <FilePlus2 class="h-3.5 w-3.5 text-[#0086e5]" />
+          <span>새 텍스트 파일</span>
+        </button>
+        <button
+          v-if="!currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="closePopups(); fileInputRef?.click()"
+        >
+          <Upload class="h-3.5 w-3.5 text-[#0086e5]" />
+          <span>파일 업로드...</span>
+        </button>
+        <button
+          v-if="clipboard && !currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="pasteClipboardHere"
+        >
+          <ClipboardPaste class="h-3.5 w-3.5 text-[#0086e5]" />
+          <span>여기에 붙여넣기 ({{ clipboard.items.length }})</span>
+        </button>
+        <div v-if="!currentReadOnly" class="my-1 border-t border-[#eef2f6]" />
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="openPropertiesModal"
+        >
+          <Info class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>폴더 속성</span>
+        </button>
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="loadDirectory(currentRootId, currentRelPath, false)"
+        >
+          <RefreshCw class="h-3.5 w-3.5 text-[#5a6776]" />
+          <span>새로고침</span>
+        </button>
+      </template>
     </div>
 
-    <div class="flex min-h-0 flex-1 overflow-hidden">
-      <aside class="flex w-52 shrink-0 flex-col border-r border-[#dce2ea] bg-[#f5f7fa] py-2">
-        <div class="mb-1 px-3 text-[11px] font-semibold text-[#64748b]">공유 폴더</div>
-
-        <nav class="min-h-0 flex-1 overflow-y-auto">
-          <button
-            v-for="root in roots"
-            :key="root.id"
-            type="button"
-            class="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] transition-colors"
-            :class="
-              dropTargetRootId === root.id
-                ? 'border-l-[3px] border-[#0572ec] bg-[#dbeafe] font-semibold text-[#004eb3] ring-1 ring-inset ring-[#3b9bff]'
-                : currentRootId === root.id
-                  ? 'border-l-[3px] border-[#0572ec] bg-[#e6f0ff] font-semibold text-[#0058cc]'
-                  : 'border-l-[3px] border-transparent text-[#334155] hover:bg-[#eaeff5]'
-            "
-            @dragover.stop="handleSidebarRootDragOver($event, root)"
-            @dragleave="handleSidebarRootDragLeave(root)"
-            @drop.stop="handleSidebarRootDrop($event, root)"
-            @click="loadDirectory(root.id, '')"
-          >
-            <span class="flex min-w-0 items-center gap-2">
-              <Folder class="h-4 w-4 shrink-0 fill-[#fde68a] text-[#f59e0b]" />
-              <span class="truncate">{{ root.name }}</span>
-            </span>
-            <span
-              v-if="root.readOnly"
-              class="shrink-0 rounded-[3px] border border-amber-300 bg-amber-50 px-1 text-[10px] font-medium text-amber-700"
-            >
-              RO
-            </span>
-          </button>
-        </nav>
-
-        <div v-if="authStore.accessTier === 'private'" class="mt-2 border-t border-[#dce2ea] px-2.5 pt-2">
-          <button
-            type="button"
-            class="dsm-btn w-full"
-            @click="openMountManager"
-          >
-            <Settings2 class="h-3.5 w-3.5 text-[#475569]" />
-            <span>+ 공유 폴더 마운트 설정</span>
-          </button>
-        </div>
-      </aside>
-
-      <div class="relative flex min-w-0 flex-1 flex-col bg-white">
-        <div
-          v-if="uploadProgress.active"
-          class="flex items-center gap-3 border-b border-[#b8d4fe] bg-[#e6f0ff] px-3 py-1.5 text-[12px]"
-        >
-          <span class="truncate font-medium text-[#004eb3]">업로드 중: {{ uploadProgress.fileName }}</span>
-          <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-[#cbd5e1]">
-            <div class="h-full bg-[#0572ec] transition-all" :style="{ width: `${uploadProgress.percent}%` }" />
-          </div>
-          <span class="tabular-nums font-medium text-[#004eb3]">{{ uploadProgress.percent }}%</span>
-        </div>
-
-        <div
-          v-if="errorMessage"
-          class="border-b border-[#f5c2c7] bg-[#fff5f5] px-3 py-1.5 text-[12px] font-medium text-[#c81e3a]"
-        >
-          {{ errorMessage }}
-        </div>
-
-        <div class="min-h-0 flex-1 overflow-auto bg-white" @click.self="clearSelection">
-          <table class="w-full table-fixed border-collapse bg-white text-left text-[12px]">
-            <thead class="sticky top-0 z-10 h-8 border-b border-[#dce2ea] bg-[#f8fafc] text-[#475569]">
-              <tr>
-                <th class="w-9 border-r border-[#e2e8f0] px-2 text-center">
-                  <input
-                    type="checkbox"
-                    class="h-3.5 w-3.5 cursor-pointer accent-[#0572ec]"
-                    :checked="allVisibleSelected"
-                    :disabled="visibleEntries.length === 0"
-                    title="전체 선택"
-                    @change="toggleSelectAll"
-                  />
-                </th>
-                <th
-                  class="cursor-pointer select-none border-r border-[#e2e8f0] px-3 font-medium hover:bg-[#eef2f6]"
-                  @click="toggleSort('name')"
-                >
-                  <span class="inline-flex items-center gap-1">
-                    <span>이름</span>
-                    <ArrowUp v-if="sortField === 'name' && sortDir === 'asc'" class="h-3 w-3 text-[#0572ec]" />
-                    <ArrowDown v-else-if="sortField === 'name' && sortDir === 'desc'" class="h-3 w-3 text-[#0572ec]" />
-                  </span>
-                </th>
-                <th
-                  class="w-24 cursor-pointer select-none border-r border-[#e2e8f0] px-3 font-medium hover:bg-[#eef2f6]"
-                  @click="toggleSort('size')"
-                >
-                  <span class="inline-flex items-center gap-1">
-                    <span>크기</span>
-                    <ArrowUp v-if="sortField === 'size' && sortDir === 'asc'" class="h-3 w-3 text-[#0572ec]" />
-                    <ArrowDown v-else-if="sortField === 'size' && sortDir === 'desc'" class="h-3 w-3 text-[#0572ec]" />
-                  </span>
-                </th>
-                <th
-                  class="hidden w-44 cursor-pointer select-none px-3 font-medium hover:bg-[#eef2f6] sm:table-cell"
-                  @click="toggleSort('modTime')"
-                >
-                  <span class="inline-flex items-center gap-1">
-                    <span>수정한 날짜</span>
-                    <ArrowUp v-if="sortField === 'modTime' && sortDir === 'asc'" class="h-3 w-3 text-[#0572ec]" />
-                    <ArrowDown v-else-if="sortField === 'modTime' && sortDir === 'desc'" class="h-3 w-3 text-[#0572ec]" />
-                  </span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="!loading && visibleEntries.length === 0">
-                <td colspan="4" class="px-4 py-14 text-center text-[#64748b]">
-                  {{
-                    searchQuery.trim()
-                      ? `'${searchQuery.trim()}'에 일치하는 항목이 없습니다.`
-                      : '이 폴더는 비어 있습니다. 파일을 끌어다 놓거나 상단의 업로드 버튼을 클릭하세요.'
-                  }}
-                </td>
-              </tr>
-              <tr
-                v-for="entry in visibleEntries"
-                :key="entry.relPath"
-                draggable="true"
-                class="h-[34px] cursor-pointer select-none border-b border-[#f1f5f9] transition-colors"
-                :class="
-                  dropTargetFolderRel === entry.relPath
-                    ? 'bg-[#dbeafe] text-[#004eb3] ring-1 ring-inset ring-[#3b9bff]'
-                    : selectedPathSet.has(entry.relPath)
-                      ? 'bg-[#e6f0ff] text-[#004eb3]'
-                      : 'text-[#1e293b] hover:bg-[#f5f8fc]'
-                "
-                @dragstart="handleEntryDragStart($event, entry)"
-                @dragover="handleFolderRowDragOver($event, entry)"
-                @dragleave="handleFolderRowDragLeave(entry)"
-                @drop="handleFolderRowDrop($event, entry)"
-                @click="handleRowClick($event, entry)"
-                @dblclick="handleOpenEntry(entry)"
-              >
-                <td class="px-2 text-center" @click.stop>
-                  <input
-                    type="checkbox"
-                    class="h-3.5 w-3.5 cursor-pointer accent-[#0572ec]"
-                    :checked="selectedPathSet.has(entry.relPath)"
-                    @change="toggleCheckbox(entry)"
-                  />
-                </td>
-                <td class="px-3">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <component
-                      :is="iconForKind(entry.kind)"
-                      class="h-4 w-4 shrink-0"
-                      :class="iconColorForKind(entry.kind)"
-                    />
-                    <span class="truncate font-medium" :title="entry.name">{{ entry.name }}</span>
-                  </div>
-                </td>
-                <td
-                  class="whitespace-nowrap px-3 tabular-nums"
-                  :class="selectedPathSet.has(entry.relPath) ? 'text-[#004eb3]' : 'text-[#64748b]'"
-                >
-                  {{ entry.isDir ? '-' : formatBytes(entry.size) }}
-                </td>
-                <td
-                  class="hidden whitespace-nowrap px-3 tabular-nums sm:table-cell"
-                  :class="selectedPathSet.has(entry.relPath) ? 'text-[#004eb3]' : 'text-[#64748b]'"
-                >
-                  {{ formatDateTime(entry.modTime) }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-[#dce2ea] bg-[#f8fafc] px-3 text-[11px] text-[#64748b]">
-          <span class="shrink-0 whitespace-nowrap">
-            총 {{ visibleEntries.length }}개 항목
-            <template v-if="searchQuery.trim() && visibleEntries.length !== entries.length">
-              (전체 {{ entries.length }}개 중)
-            </template>
-          </span>
-          <span v-if="selectedEntries.length > 1" class="truncate font-medium text-[#0058cc]">
-            {{ selectedEntries.length }}개 선택됨 (드래그 이동 · ZIP 다운로드 · 일괄 삭제 가능)
-          </span>
-          <span v-else-if="selectedEntry" class="truncate">선택됨: {{ selectedEntry.name }} (더블클릭하여 열기)</span>
-          <span v-else>파일을 창으로 드래그하여 업로드</span>
-        </div>
-
-        <div
-          v-if="dragKind === 'os-files' || (dragKind === 'dsm-entry' && dropTargetFolderRel === null && dropTargetRootId === null)"
-          class="pointer-events-none absolute inset-0 flex items-center justify-center border-2 border-dashed border-[#0572ec] bg-[#e6f0ff]/75"
-        >
-          <div class="rounded-[6px] border border-[#b8d4fe] bg-white px-4 py-2.5 text-[12.5px] font-semibold text-[#0058cc] shadow-md">
-            {{
-              dragKind === 'dsm-entry'
-                ? '여기에 놓아 현재 폴더로 이동'
-                : '여기에 놓아 현재 폴더에 업로드'
-            }}
-          </div>
-        </div>
-      </div>
-    </div>
-
+    <!-- Modal Dialog (Create Folder / New File / Rename / Delete) -->
     <div
       v-if="dialog.kind !== 'none'"
-      class="absolute inset-0 z-30 flex items-center justify-center bg-black/35 p-4"
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
       @click.self="dialog = { kind: 'none' }"
     >
       <form
-        class="w-full max-w-sm overflow-hidden rounded-[6px] border border-[#cbd5e1] bg-white text-[#1e293b] shadow-xl"
+        class="w-full max-w-sm overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl"
         @submit.prevent="submitDialog"
       >
-        <div class="flex items-center justify-between border-b border-[#dce2ea] bg-[#f4f6f9] px-4 py-2.5 text-[13px] font-semibold">
+        <div class="flex items-center justify-between border-b border-[#e5e9ef] bg-white px-4 py-3 text-[13px] font-semibold text-[#2b3643]">
           <span>
             <template v-if="dialog.kind === 'mkdir'">새 폴더 생성</template>
             <template v-else-if="dialog.kind === 'new-file'">새 텍스트 파일 생성</template>
@@ -1172,7 +2116,7 @@ function iconColorForKind(kind: FileKind): string {
           </span>
           <button
             type="button"
-            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#64748b] hover:bg-black/6 hover:text-[#1e293b]"
+            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] hover:bg-[#eef2f6] hover:text-[#2b3643]"
             @click="dialog = { kind: 'none' }"
           >
             <X class="h-3.5 w-3.5" />
@@ -1181,7 +2125,7 @@ function iconColorForKind(kind: FileKind): string {
 
         <div class="p-4">
           <template v-if="dialog.kind === 'mkdir' || dialog.kind === 'new-file' || dialog.kind === 'rename'">
-            <label class="mb-1.5 block text-[12px] font-medium text-[#475569]">이름</label>
+            <label class="mb-1.5 block text-[12px] font-medium text-[#5a6776]">이름</label>
             <input
               v-model="dialog.value"
               type="text"
@@ -1190,32 +2134,99 @@ function iconColorForKind(kind: FileKind): string {
               :placeholder="dialog.kind === 'new-file' ? 'example.yaml' : '이름 입력'"
             />
           </template>
-          <p v-else class="text-[12.5px] leading-relaxed text-[#334155]">
-            <template v-if="dialog.entries.length === 1">
-              선택한 <strong class="font-semibold text-[#1e293b]">{{ dialog.entries[0]?.name }}</strong> 항목을 영구 삭제하시겠습니까?
-            </template>
-            <template v-else>
-              선택한 <strong class="font-semibold text-[#1e293b]">{{ dialog.entries.length }}개 항목</strong>을 영구 삭제하시겠습니까?
-            </template>
-          </p>
+          <div v-else class="space-y-3 text-[12.5px] leading-relaxed text-[#333f4d]">
+            <p>
+              <template v-if="dialog.entries.length === 1">
+                선택한 <strong class="font-semibold text-[#1f2937]">{{ dialog.entries[0]?.name }}</strong> 항목을
+                {{ permanentDeleteChecked || isInRecycleBin ? '영구 삭제하시겠습니까?' : '휴지통(#recycle)으로 이동하시겠습니까?' }}
+              </template>
+              <template v-else>
+                선택한 <strong class="font-semibold text-[#1f2937]">{{ dialog.entries.length }}개 항목</strong>을
+                {{ permanentDeleteChecked || isInRecycleBin ? '영구 삭제하시겠습니까?' : '휴지통(#recycle)으로 이동하시겠습니까?' }}
+              </template>
+            </p>
+            <label v-if="!isInRecycleBin" class="flex cursor-pointer items-center gap-2 text-[11.5px] text-[#5a6776]">
+              <input v-model="permanentDeleteChecked" type="checkbox" class="h-3.5 w-3.5 accent-[#e0314b]" />
+              <span>휴지통을 거치지 않고 즉시 영구 삭제</span>
+            </label>
+          </div>
         </div>
 
-        <div class="flex items-center justify-end gap-2 border-t border-[#dce2ea] bg-[#f8fafc] px-4 py-2.5">
-          <button
-            type="button"
-            class="dsm-btn"
-            @click="dialog = { kind: 'none' }"
-          >
+        <div class="flex items-center justify-end gap-2 border-t border-[#e5e9ef] bg-white px-4 py-3">
+          <button type="button" class="dsm-btn !rounded-full !px-4" @click="dialog = { kind: 'none' }">
             취소
           </button>
           <button
             type="submit"
-            :class="dialog.kind === 'delete' ? 'dsm-btn dsm-btn-danger-solid' : 'dsm-btn dsm-btn-primary'"
+            :class="dialog.kind === 'delete' ? 'dsm-btn dsm-btn-danger-solid !rounded-full !px-5' : 'dsm-btn dsm-btn-primary !rounded-full !px-5'"
           >
             {{ dialog.kind === 'delete' ? '삭제' : '확인' }}
           </button>
         </div>
       </form>
+    </div>
+
+    <!-- Properties Modal -->
+    <div
+      v-if="propModalOpen"
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
+      @click.self="propModalOpen = false"
+    >
+      <div class="w-full max-w-md overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
+        <div class="flex items-center justify-between border-b border-[#e5e9ef] bg-white px-4 py-3 text-[13px] font-semibold text-[#2b3643]">
+          <span>속성</span>
+          <button
+            type="button"
+            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] hover:bg-[#eef2f6]"
+            @click="propModalOpen = false"
+          >
+            <X class="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div class="p-4">
+          <div v-if="propLoading" class="py-8 text-center text-[#7f8c9a]">속성 정보를 계산하는 중...</div>
+          <div v-else-if="propInfo" class="space-y-2.5 text-[12px]">
+            <div class="flex items-center gap-2.5 border-b border-[#eef2f6] pb-3">
+              <component
+                :is="iconForKind(propInfo.kind)"
+                class="h-6 w-6 shrink-0"
+                :class="iconBadgeClass(propInfo.kind)"
+              />
+              <div class="min-w-0">
+                <div class="truncate text-[13.5px] font-semibold text-[#1f2937]">{{ propInfo.name }}</div>
+                <div class="text-[11px] text-[#7f8c9a]">{{ propInfo.isDir ? '폴더' : propInfo.kind.toUpperCase() }}</div>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-y-2">
+              <span class="text-[#5a6776]">위치</span>
+              <span class="col-span-2 break-all font-mono text-[#1f2937]">
+                /{{ propInfo.rootName }}{{ propInfo.relPath ? `/${propInfo.relPath}` : '' }}
+              </span>
+              <span class="text-[#5a6776]">크기</span>
+              <span class="col-span-2 tabular-nums font-medium text-[#1f2937]">
+                {{ formatBytes(propInfo.totalBytes) }} ({{ propInfo.totalBytes.toLocaleString() }} 바이트)
+              </span>
+              <template v-if="propInfo.isDir">
+                <span class="text-[#5a6776]">포함 항목</span>
+                <span class="col-span-2 tabular-nums text-[#1f2937]">
+                  파일 {{ propInfo.fileCount.toLocaleString() }}개 · 폴더 {{ propInfo.dirCount.toLocaleString() }}개
+                </span>
+              </template>
+              <span class="text-[#5a6776]">수정한 날짜</span>
+              <span class="col-span-2 tabular-nums text-[#1f2937]">{{ formatDateTime(propInfo.modTime) }}</span>
+              <span class="text-[#5a6776]">권한</span>
+              <span class="col-span-2 font-mono text-[#1f2937]">
+                {{ propInfo.mode }} {{ propInfo.readOnly ? '(읽기 전용)' : '' }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end border-t border-[#e5e9ef] bg-white px-4 py-2.5">
+          <button type="button" class="dsm-btn !rounded-full !px-5" @click="propModalOpen = false">확인</button>
+        </div>
+      </div>
     </div>
 
     <ShareModal
