@@ -2,10 +2,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   AlertTriangle,
+  ArrowUpToLine,
   CheckCheck,
+  CheckCircle2,
   Database,
   Info,
   KeyRound,
+  ListChecks,
+  Loader2,
   Lock,
   LogOut,
   MessageSquare,
@@ -15,12 +19,15 @@ import {
   Trash2,
   User,
   X,
+  XCircle,
 } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
 import { useSettingsStore } from '../../stores/settings'
+import { useTasksStore } from '../../stores/tasks'
 import { api } from '../../api/client'
 import type { NotificationItem } from '../../types/api'
+import { formatBytes } from '../../utils/format'
 import DsmAppIcon from './DsmAppIcon.vue'
 
 const props = defineProps<{
@@ -35,11 +42,14 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const desktopStore = useDesktopStore()
 const settingsStore = useSettingsStore()
+const tasksStore = useTasksStore()
 
 const launcherOpen = ref(false)
 const searchQuery = ref('')
 const userMenuOpen = ref(false)
 const notifOpen = ref(false)
+const uploadQueueOpen = ref(false)
+const bgTasksOpen = ref(false)
 const notifications = ref<readonly NotificationItem[]>([])
 const unreadCount = ref(0)
 const notifLoading = ref(false)
@@ -102,6 +112,8 @@ function closeAllMenus(): void {
   searchQuery.value = ''
   userMenuOpen.value = false
   notifOpen.value = false
+  uploadQueueOpen.value = false
+  bgTasksOpen.value = false
 }
 
 function toggleLauncher(): void {
@@ -123,6 +135,31 @@ function toggleNotifications(): void {
   if (next) {
     void refreshNotifications()
   }
+}
+
+function toggleUploadQueue(): void {
+  const next = !uploadQueueOpen.value
+  closeAllMenus()
+  uploadQueueOpen.value = next
+}
+
+function toggleBgTasks(): void {
+  const next = !bgTasksOpen.value
+  closeAllMenus()
+  bgTasksOpen.value = next
+}
+
+function formatTransferSpeed(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return '0 B/s'
+  return `${formatBytes(bps)}/s`
+}
+
+function formatEta(sec: number | null): string {
+  if (sec === null || !Number.isFinite(sec) || sec <= 0) return ''
+  if (sec < 60) return `${sec}초 남음`
+  const mins = Math.floor(sec / 60)
+  const rem = sec % 60
+  return rem > 0 ? `${mins}분 ${rem}초 남음` : `${mins}분 남음`
 }
 
 async function handleMarkAllRead(): Promise<void> {
@@ -222,6 +259,7 @@ function handleOpenStorage(): void {
 
 async function handleLogout(): Promise<void> {
   closeAllMenus()
+  tasksStore.resetAll()
   desktopStore.resetAll()
   await authStore.logout()
 }
@@ -303,10 +341,31 @@ async function handlePasswordSave(): Promise<void> {
       </div>
     </div>
 
-    <!-- Right Dock: (6) Storage | (8) Notifications | (9) Options | (10) Widget | (11) Search | Clock -->
+    <!-- Right Dock: (5) Upload Queue | (6) Storage | (7) Background Tasks | (8) Notifications | (9) Options | (10) Widget | (11) Search | Clock -->
     <div
       class="pointer-events-auto flex h-[41px] shrink-0 items-center rounded-bl-[5px] border-b border-l border-white/12 bg-[#232b36]/86 px-1 text-white shadow-[0_4px_18px_rgba(0,0,0,0.34)] backdrop-blur-md"
     >
+      <!-- 5. Upload Queue (shown when uploads exist) -->
+      <button
+        v-if="tasksStore.uploads.length > 0"
+        type="button"
+        class="relative flex h-full w-10 cursor-pointer items-center justify-center text-white/85 transition-colors hover:bg-white/15 hover:text-white"
+        :class="{ 'bg-white/22 text-white': uploadQueueOpen }"
+        title="업로드 대기열"
+        @click="toggleUploadQueue"
+      >
+        <ArrowUpToLine
+          class="h-[17px] w-[17px]"
+          :class="{ 'animate-bounce text-[#38bdf8]': tasksStore.activeUploadCount > 0 }"
+        />
+        <span
+          v-if="tasksStore.activeUploadCount > 0"
+          class="absolute top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0086e5] px-1 text-[10px] leading-none font-bold text-white shadow-xs"
+        >
+          {{ tasksStore.activeUploadCount }}
+        </span>
+      </button>
+
       <!-- 6. Storage Manager shortcut -->
       <button
         type="button"
@@ -315,6 +374,28 @@ async function handlePasswordSave(): Promise<void> {
         @click="handleOpenStorage"
       >
         <Database class="h-[17px] w-[17px]" />
+      </button>
+
+      <!-- 7. Background Tasks (shown when tasks exist) -->
+      <button
+        v-if="tasksStore.tasks.length > 0"
+        type="button"
+        class="relative flex h-full w-10 cursor-pointer items-center justify-center text-white/85 transition-colors hover:bg-white/15 hover:text-white"
+        :class="{ 'bg-white/22 text-white': bgTasksOpen }"
+        title="백그라운드 작업"
+        @click="toggleBgTasks"
+      >
+        <Loader2
+          v-if="tasksStore.activeTaskCount > 0"
+          class="h-[17px] w-[17px] animate-spin text-[#38bdf8]"
+        />
+        <ListChecks v-else class="h-[17px] w-[17px]" />
+        <span
+          v-if="tasksStore.activeTaskCount > 0"
+          class="absolute top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0086e5] px-1 text-[10px] leading-none font-bold text-white shadow-xs"
+        >
+          {{ tasksStore.activeTaskCount }}
+        </span>
       </button>
 
       <!-- 8. Notifications Center -->
@@ -386,10 +467,152 @@ async function handlePasswordSave(): Promise<void> {
 
     <!-- Dropdown Backdrop -->
     <div
-      v-if="userMenuOpen || notifOpen"
+      v-if="userMenuOpen || notifOpen || uploadQueueOpen || bgTasksOpen"
       class="pointer-events-auto fixed inset-0 z-30"
       @click="closeAllMenus"
     />
+
+    <!-- 5. DSM 7 Upload Queue Panel -->
+    <div
+      v-if="uploadQueueOpen"
+      class="pointer-events-auto absolute top-[45px] right-3 z-40 flex max-h-[500px] w-[380px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[6px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-[0_16px_42px_rgba(0,0,0,0.34)]"
+    >
+      <div class="flex items-center justify-between border-b border-[#e5e9ef] bg-[#f6f8fa] px-4 py-2.5">
+        <div class="flex items-center gap-2">
+          <span class="text-[13px] font-semibold text-[#1f2937]">업로드 대기열</span>
+          <span
+            v-if="tasksStore.activeUploadCount > 0"
+            class="rounded-full bg-[#e7f3ff] px-2 py-0.5 text-[11px] font-semibold text-[#0086e5]"
+          >
+            {{ tasksStore.activeUploadCount }}개 전송 중
+          </span>
+        </div>
+        <button
+          type="button"
+          class="flex h-7 cursor-pointer items-center gap-1 rounded-[4px] px-2 text-[11.5px] text-[#5a6776] hover:bg-[#e8edf3] hover:text-[#1f2937]"
+          @click="tasksStore.clearFinishedUploads()"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+          <span>완료 지우기</span>
+        </button>
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-y-auto divide-y divide-[#eef2f6]">
+        <div v-if="tasksStore.uploads.length === 0" class="py-12 text-center text-[12px] text-[#7f8c9a]">
+          진행 중인 업로드가 없습니다.
+        </div>
+        <div
+          v-for="item in tasksStore.uploads"
+          :key="item.id"
+          class="space-y-1.5 px-4 py-3"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-[12.5px] font-semibold text-[#1f2937]">{{ item.fileName }}</div>
+              <div class="truncate font-mono text-[10.5px] text-[#7f8c9a]">
+                {{ item.rootId }}{{ item.dirPath ? `/${item.dirPath}` : '' }}
+              </div>
+            </div>
+            <button
+              v-if="item.status === 'queued' || item.status === 'uploading'"
+              type="button"
+              class="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-[#7f8c9a] hover:bg-[#fff0f2] hover:text-[#d9304f]"
+              title="업로드 취소"
+              @click="tasksStore.cancelUpload(item.id)"
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+            <CheckCircle2 v-else-if="item.status === 'done'" class="h-4 w-4 shrink-0 text-[#2fb344]" />
+            <XCircle v-else class="h-4 w-4 shrink-0 text-[#d9304f]" />
+          </div>
+
+          <div class="h-1.5 w-full overflow-hidden rounded-[2px] bg-[#e6ebf1]">
+            <div
+              class="h-full transition-all duration-200"
+              :class="
+                item.status === 'error' || item.status === 'canceled'
+                  ? 'bg-[#e0314b]'
+                  : item.status === 'done'
+                    ? 'bg-[#2fb344]'
+                    : 'bg-[#0086e5]'
+              "
+              :style="{ width: `${item.percent}%` }"
+            />
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-[11px] tabular-nums text-[#5a6776]">
+            <span>
+              {{ formatBytes(item.uploadedBytes) }} / {{ formatBytes(item.totalBytes) }}
+            </span>
+            <span v-if="item.status === 'uploading'" class="font-mono text-[#0086e5]">
+              {{ formatTransferSpeed(item.speedBytesPerSec) }}
+              <template v-if="formatEta(item.etaSeconds)"> · {{ formatEta(item.etaSeconds) }}</template>
+            </span>
+            <span v-else-if="item.status === 'queued'" class="text-[#7f8c9a]">대기 중</span>
+            <span v-else-if="item.status === 'done'" class="font-medium text-[#2fb344]">완료</span>
+            <span v-else class="truncate text-[#d9304f]">{{ item.error || '취소됨' }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. DSM 7 Background Tasks Panel -->
+    <div
+      v-if="bgTasksOpen"
+      class="pointer-events-auto absolute top-[45px] right-3 z-40 flex max-h-[500px] w-[360px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[6px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-[0_16px_42px_rgba(0,0,0,0.34)]"
+    >
+      <div class="flex items-center justify-between border-b border-[#e5e9ef] bg-[#f6f8fa] px-4 py-2.5">
+        <div class="flex items-center gap-2">
+          <span class="text-[13px] font-semibold text-[#1f2937]">백그라운드 작업</span>
+          <span
+            v-if="tasksStore.activeTaskCount > 0"
+            class="rounded-full bg-[#e7f3ff] px-2 py-0.5 text-[11px] font-semibold text-[#0086e5]"
+          >
+            {{ tasksStore.activeTaskCount }}개 실행 중
+          </span>
+        </div>
+        <button
+          type="button"
+          class="flex h-7 cursor-pointer items-center gap-1 rounded-[4px] px-2 text-[11.5px] text-[#5a6776] hover:bg-[#e8edf3] hover:text-[#1f2937]"
+          @click="tasksStore.clearFinishedTasks()"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+          <span>완료 지우기</span>
+        </button>
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-y-auto divide-y divide-[#eef2f6]">
+        <div v-if="tasksStore.tasks.length === 0" class="py-12 text-center text-[12px] text-[#7f8c9a]">
+          진행 중인 백그라운드 작업이 없습니다.
+        </div>
+        <div
+          v-for="task in tasksStore.tasks"
+          :key="task.id"
+          class="space-y-1.5 px-4 py-3"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-[12.5px] font-semibold text-[#1f2937]">{{ task.title }}</div>
+              <div v-if="task.detail" class="truncate text-[11px] text-[#5a6776]">{{ task.detail }}</div>
+            </div>
+            <Loader2 v-if="task.status === 'running'" class="h-4 w-4 shrink-0 animate-spin text-[#0086e5]" />
+            <CheckCircle2 v-else-if="task.status === 'done'" class="h-4 w-4 shrink-0 text-[#2fb344]" />
+            <XCircle v-else class="h-4 w-4 shrink-0 text-[#d9304f]" />
+          </div>
+
+          <div
+            v-if="task.status === 'running' && task.progress !== null"
+            class="h-1.5 w-full overflow-hidden rounded-[2px] bg-[#e6ebf1]"
+          >
+            <div class="h-full bg-[#0086e5] transition-all" :style="{ width: `${task.progress}%` }" />
+          </div>
+
+          <div v-if="task.status === 'error' && task.error" class="text-[11px] font-medium text-[#d9304f]">
+            {{ task.error }}
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- 8. DSM 7 Notification Center Panel -->
     <div

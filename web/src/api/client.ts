@@ -377,11 +377,16 @@ export const api = {
     readonly rootId: string
     readonly dirPath: string
     readonly file: File
+    readonly signal?: AbortSignal
     readonly onProgress?: (uploadedBytes: number, totalBytes: number) => void
   }): Promise<void> {
+    if (params.signal?.aborted) {
+      throw new DOMException('업로드가 취소되었습니다.', 'AbortError')
+    }
     const initRaw = await requestJSON('/api/files/upload/init', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: params.signal,
       body: JSON.stringify({
         rootId: params.rootId,
         dirPath: params.dirPath,
@@ -393,6 +398,9 @@ export const api = {
 
     let offset = 0
     while (offset < params.file.size) {
+      if (params.signal?.aborted) {
+        throw new DOMException('업로드가 취소되었습니다.', 'AbortError')
+      }
       const end = Math.min(offset + chunkSize, params.file.size)
       const slice = params.file.slice(offset, end)
       const chunkRaw = await requestJSON(`/api/files/upload/${encodeURIComponent(uploadId)}`, {
@@ -401,14 +409,19 @@ export const api = {
           'Content-Type': 'application/octet-stream',
           'X-Upload-Offset': String(offset),
         },
+        signal: params.signal,
         body: slice,
       })
       offset = parseUploadOffset(chunkRaw)
       params.onProgress?.(offset, params.file.size)
     }
 
+    if (params.signal?.aborted) {
+      throw new DOMException('업로드가 취소되었습니다.', 'AbortError')
+    }
     await requestJSON(`/api/files/upload/${encodeURIComponent(uploadId)}/complete`, {
       method: 'POST',
+      signal: params.signal,
     })
     params.onProgress?.(params.file.size, params.file.size)
   },

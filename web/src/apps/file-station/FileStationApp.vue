@@ -28,6 +28,7 @@ import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
 import { useDesktopStore } from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
+import { useTasksStore } from '../../stores/tasks'
 import type { FileEntry, FileKind, MountRoot } from '../../types/api'
 import {
   emitDsmFilesChanged,
@@ -49,6 +50,7 @@ const props = defineProps<{
 const authStore = useAuthStore()
 const desktopStore = useDesktopStore()
 const mountsStore = useMountsStore()
+const tasksStore = useTasksStore()
 
 type SortField = 'name' | 'size' | 'modTime'
 type SortDir = 'asc' | 'desc'
@@ -71,11 +73,21 @@ const dropTargetFolderRel = ref<string | null>(null)
 const dropTargetRootId = ref<string | null>(null)
 const movingItem = ref(false)
 
-const uploadProgress = ref<{
+const uploadProgress = computed<{
   readonly active: boolean
   readonly fileName: string
   readonly percent: number
-}>({ active: false, fileName: '', percent: 0 })
+}>(() => {
+  const cur = tasksStore.currentUpload
+  if (!cur || cur.rootId !== currentRootId.value) {
+    return { active: false, fileName: '', percent: 0 }
+  }
+  return {
+    active: true,
+    fileName: cur.fileName,
+    percent: cur.percent,
+  }
+})
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
@@ -364,31 +376,15 @@ function openDeleteDialog(): void {
   dialog.value = { kind: 'delete', entries: selectedEntries.value }
 }
 
-async function uploadFiles(fileList: FileList | readonly File[]): Promise<void> {
+function uploadFiles(fileList: FileList | readonly File[]): void {
   const arr = Array.from(fileList)
   if (arr.length === 0 || !currentRootId.value) return
   errorMessage.value = ''
-
-  for (const file of arr) {
-    uploadProgress.value = { active: true, fileName: file.name, percent: 0 }
-    try {
-      await api.uploadFileChunked({
-        rootId: currentRootId.value,
-        dirPath: currentRelPath.value,
-        file,
-        onProgress: (uploaded, total) => {
-          const pct = total > 0 ? Math.round((uploaded / total) * 100) : 100
-          uploadProgress.value = { active: true, fileName: file.name, percent: pct }
-        },
-      })
-    } catch (err) {
-      errorMessage.value = err instanceof Error ? err.message : `${file.name} 업로드 실패`
-      break
-    }
-  }
-
-  uploadProgress.value = { active: false, fileName: '', percent: 0 }
-  emitDsmFilesChanged([currentRootId.value])
+  tasksStore.enqueueUploads({
+    rootId: currentRootId.value,
+    dirPath: currentRelPath.value,
+    files: arr,
+  })
 }
 
 function handleFileInputChange(ev: Event): void {
@@ -446,8 +442,16 @@ async function moveDraggedEntry(
   movingItem.value = true
   errorMessage.value = ''
   const affectedRoots = new Set<string>([toRootId])
+  const taskId = tasksStore.startTask({
+    kind: 'move',
+    title: actionable.length === 1 ? `파일 이동 (${actionable[0]?.name ?? ''})` : `파일 ${actionable.length}개 이동`,
+    detail: `${toRootId}${toDirRel ? `/${toDirRel}` : ''}`,
+    progress: 0,
+  })
   try {
-    for (const item of actionable) {
+    for (let i = 0; i < actionable.length; i++) {
+      const item = actionable[i]
+      if (!item) continue
       await api.moveEntry({
         fromRootId: item.rootId,
         fromRel: item.relPath,
@@ -455,10 +459,16 @@ async function moveDraggedEntry(
         toDirRel,
       })
       affectedRoots.add(item.rootId)
+      tasksStore.updateTask(taskId, {
+        progress: Math.round(((i + 1) / actionable.length) * 100),
+      })
     }
+    tasksStore.finishTask(taskId, `${actionable.length}개 항목 이동 완료`)
     emitDsmFilesChanged(Array.from(affectedRoots))
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '파일 이동에 실패했습니다.'
+    const msg = err instanceof Error ? err.message : '파일 이동에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
     emitDsmFilesChanged(Array.from(affectedRoots))
   } finally {
     movingItem.value = false
@@ -638,11 +648,29 @@ async function submitDialog(): Promise<void> {
         toRel: joinRelPath(parentRel, d.value),
       })
     } else if (d.kind === 'delete') {
-      for (const target of d.entries) {
-        await api.deleteEntry({
-          rootId: currentRootId.value,
-          relPath: target.relPath,
-        })
+      const total = d.entries.length
+      const taskId = tasksStore.startTask({
+        kind: 'delete',
+        title: total === 1 ? `삭제 (${d.entries[0]?.name ?? ''})` : `항목 ${total}개 삭제`,
+        detail: currentRootId.value,
+        progress: 0,
+      })
+      try {
+        for (let i = 0; i < total; i++) {
+          const target = d.entries[i]
+          if (!target) continue
+          await api.deleteEntry({
+            rootId: currentRootId.value,
+            relPath: target.relPath,
+          })
+          tasksStore.updateTask(taskId, {
+            progress: Math.round(((i + 1) / total) * 100),
+          })
+        }
+        tasksStore.finishTask(taskId, `${total}개 항목 삭제 완료`)
+      } catch (delErr) {
+        tasksStore.failTask(taskId, delErr instanceof Error ? delErr.message : '삭제 실패')
+        throw delErr
       }
     }
 
@@ -677,13 +705,23 @@ async function downloadSelectionOrFolder(): Promise<void> {
   if (selectedEntries.value.length > 1) {
     downloadingZip.value = true
     errorMessage.value = ''
+    const count = selectedEntries.value.length
+    const taskId = tasksStore.startTask({
+      kind: 'zip',
+      title: `ZIP 압축 다운로드 (${count}개)`,
+      detail: '서버에서 ZIP 압축 생성 중...',
+      progress: null,
+    })
     try {
       await api.downloadBatchZip({
         rootId: currentRootId.value,
         relPaths: selectedEntries.value.map((e) => e.relPath),
       })
+      tasksStore.finishTask(taskId, 'ZIP 다운로드가 시작되었습니다.')
     } catch (err) {
-      errorMessage.value = err instanceof Error ? err.message : 'ZIP 다운로드에 실패했습니다.'
+      const msg = err instanceof Error ? err.message : 'ZIP 다운로드에 실패했습니다.'
+      errorMessage.value = msg
+      tasksStore.failTask(taskId, msg)
     } finally {
       downloadingZip.value = false
     }
