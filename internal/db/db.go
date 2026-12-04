@@ -122,6 +122,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 	title TEXT NOT NULL,
 	message TEXT NOT NULL DEFAULT '',
 	read INTEGER NOT NULL DEFAULT 0,
+	dismissed INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL
 );
 
@@ -158,6 +159,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)
 		{"sessions", "user_agent", "ALTER TABLE sessions ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''"},
 		{"sessions", "access_tier", "ALTER TABLE sessions ADD COLUMN access_tier TEXT NOT NULL DEFAULT 'public'"},
 		{"sessions", "last_seen_at", "ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0"},
+		{"notifications", "dismissed", "ALTER TABLE notifications ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0"},
 	}
 
 	for _, stmt := range alterStatements {

@@ -80,7 +80,7 @@ func (s *Service) Add(dedupeKey, level, category, title, message string) {
 	}
 	_, _ = s.db.Exec(
 		`DELETE FROM notifications
-		 WHERE id NOT IN (SELECT id FROM notifications ORDER BY created_at DESC, id DESC LIMIT 100)`,
+		 WHERE id NOT IN (SELECT id FROM notifications ORDER BY created_at DESC, id DESC LIMIT 300)`,
 	)
 }
 
@@ -174,6 +174,7 @@ func (s *Service) handleList(w http.ResponseWriter, _ *http.Request) {
 	rows, err := s.db.Query(
 		`SELECT id, level, category, title, message, read, created_at
 		 FROM notifications
+		 WHERE dismissed = 0
 		 ORDER BY created_at DESC, id DESC
 		 LIMIT 50`,
 	)
@@ -205,7 +206,7 @@ func (s *Service) handleList(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Service) handleReadAll(w http.ResponseWriter, _ *http.Request) {
-	if _, err := s.db.Exec(`UPDATE notifications SET read = 1 WHERE read = 0`); err != nil {
+	if _, err := s.db.Exec(`UPDATE notifications SET read = 1 WHERE read = 0 AND dismissed = 0`); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "알림 읽음 처리에 실패했습니다.")
 		return
 	}
@@ -228,12 +229,12 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "유효한 알림 ID가 아닙니다.")
 		return
 	}
-	_, _ = s.db.Exec(`DELETE FROM notifications WHERE id = ?`, id)
+	_, _ = s.db.Exec(`UPDATE notifications SET dismissed = 1, read = 1 WHERE id = ?`, id)
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Service) handleClearAll(w http.ResponseWriter, _ *http.Request) {
-	if _, err := s.db.Exec(`DELETE FROM notifications`); err != nil {
+	if _, err := s.db.Exec(`UPDATE notifications SET dismissed = 1, read = 1 WHERE dismissed = 0`); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "알림 비우기에 실패했습니다.")
 		return
 	}

@@ -61,4 +61,19 @@ func TestNotificationLifecycleAndDedupe(t *testing.T) {
 	if clearRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on clear, got %d", clearRec.Code)
 	}
+
+	// Force re-sync after clear: dismissed notifications must NOT resurrect as unread.
+	svc.lastChk = time.Time{}
+	afterClearRec := httptest.NewRecorder()
+	r.ServeHTTP(afterClearRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	var afterResp struct {
+		Notifications []Notification `json:"notifications"`
+		UnreadCount   int            `json:"unreadCount"`
+	}
+	if err := json.Unmarshal(afterClearRec.Body.Bytes(), &afterResp); err != nil {
+		t.Fatalf("unmarshal after clear: %v", err)
+	}
+	if len(afterResp.Notifications) != 0 || afterResp.UnreadCount != 0 {
+		t.Fatalf("expected 0 notifications after clear+resync, got len=%d unread=%d", len(afterResp.Notifications), afterResp.UnreadCount)
+	}
 }
