@@ -3,10 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import Hls from 'hls.js'
 import {
   Check,
-  Cpu,
-  Download,
   FastForward,
-  FileText,
   Film,
   ListVideo,
   Loader2,
@@ -28,7 +25,7 @@ import {
 import { api } from '../../api/client'
 import { useDesktopStore } from '../../stores/desktop'
 import { isRecord, type FileEntry, type HlsHwAccel, type MediaInfo } from '../../types/api'
-import { formatBytes, formatDuration } from '../../utils/format'
+import { formatDuration } from '../../utils/format'
 import {
   activeCuesAt,
   decodeSubtitleBuffer,
@@ -203,6 +200,7 @@ const osdText = ref('')
 const osdVisible = ref(false)
 
 let saveTimer: ReturnType<typeof setInterval> | null = null
+let bufferTimer: ReturnType<typeof setInterval> | null = null
 let hudHideTimer: ReturnType<typeof setTimeout> | null = null
 let osdTimer: ReturnType<typeof setTimeout> | null = null
 let clickToggleTimer: ReturnType<typeof setTimeout> | null = null
@@ -243,15 +241,6 @@ const nextEpisode = computed<FileEntry | null>(() => {
   const idx = currentPlaylistIndex.value
   if (idx < 0 || idx >= playlistItems.value.length - 1) return null
   return playlistItems.value[idx + 1] ?? null
-})
-
-const codecSummary = computed<string>(() => {
-  const info = mediaInfo.value
-  if (!info) return ''
-  const parts: string[] = []
-  if (info.videoCodec !== '') parts.push(info.videoCodec.toUpperCase())
-  if (info.audioCodec !== '') parts.push(info.audioCodec.toUpperCase())
-  return parts.join(' / ')
 })
 
 const showHud = computed<boolean>(
@@ -380,20 +369,47 @@ function syncDuration(): void {
 function updateBufferedRanges(): void {
   const el = videoRef.value
   const total = duration.value
-  if (!el || !Number.isFinite(total) || total <= 0) {
+  if (!el || !Number.isFinite(total) || total <= 0 || el.buffered.length === 0) {
     bufferedRanges.value = []
     return
   }
-  const offset = mediaInfo.value?.playbackMode === 'hls' ? hlsOffsetSec.value : 0
-  const out: { readonly startPct: number; readonly widthPct: number }[] = []
-  for (let i = 0; i < el.buffered.length; i += 1) {
-    const start = offset + el.buffered.start(i)
-    const end = offset + el.buffered.end(i)
-    const startPct = Math.min(100, Math.max(0, (start / total) * 100))
-    const endPct = Math.min(100, Math.max(startPct, (end / total) * 100))
-    out.push({ startPct, widthPct: endPct - startPct })
+
+  const isHls = mediaInfo.value?.playbackMode === 'hls'
+  let offset = isHls ? hlsOffsetSec.value : 0
+  if (isHls && offset > 15 && el.buffered.start(0) >= offset - 10) {
+    // Guard against streams whose container PTS already includes the seek offset.
+    offset = 0
   }
-  bufferedRanges.value = out
+
+  const raw: { start: number; end: number }[] = []
+  for (let i = 0; i < el.buffered.length; i += 1) {
+    const start = Math.min(total, Math.max(0, offset + el.buffered.start(i)))
+    const end = Math.min(total, Math.max(start, offset + el.buffered.end(i)))
+    if (end - start < 0.05) continue
+    raw.push({ start, end })
+  }
+  if (raw.length === 0) {
+    bufferedRanges.value = []
+    return
+  }
+
+  raw.sort((a, b) => a.start - b.start)
+  const merged: { start: number; end: number }[] = [raw[0]!]
+  for (let i = 1; i < raw.length; i += 1) {
+    const cur = raw[i]!
+    const prev = merged[merged.length - 1]!
+    if (cur.start <= prev.end + 0.35) {
+      prev.end = Math.max(prev.end, cur.end)
+    } else {
+      merged.push({ start: cur.start, end: cur.end })
+    }
+  }
+
+  bufferedRanges.value = merged.map((seg) => {
+    const startPct = Math.min(100, Math.max(0, (seg.start / total) * 100))
+    const endPct = Math.min(100, Math.max(startPct, (seg.end / total) * 100))
+    return { startPct, widthPct: endPct - startPct }
+  })
 }
 
 function attachDirectPlayback(relPath: string): void {
@@ -437,6 +453,13 @@ function attachHlsPlayback(playlistUrl: string): void {
       updateBufferedRanges()
     })
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      syncDuration()
+      updateBufferedRanges()
+    })
+    hls.on(Hls.Events.BUFFER_FLUSHED, () => {
+      updateBufferedRanges()
+    })
+    hls.on(Hls.Events.LEVEL_UPDATED, () => {
       syncDuration()
       updateBufferedRanges()
     })
@@ -1105,6 +1128,10 @@ onMounted(() => {
       void persistProgress()
     }
   }, 10000)
+
+  bufferTimer = setInterval(() => {
+    updateBufferedRanges()
+  }, 400)
 })
 
 onUnmounted(() => {
@@ -1115,6 +1142,7 @@ onUnmounted(() => {
   window.removeEventListener('pointerup', handleSeekPointerUp)
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   if (saveTimer) clearInterval(saveTimer)
+  if (bufferTimer) clearInterval(bufferTimer)
   if (hudHideTimer) clearTimeout(hudHideTimer)
   if (osdTimer) clearTimeout(osdTimer)
   if (clickToggleTimer) clearTimeout(clickToggleTimer)
@@ -1193,6 +1221,9 @@ function handlePlaybackRateSelect(ev: Event): void {
               updateBufferedRanges()
             }
           "
+          @loadeddata="updateBufferedRanges"
+          @canplaythrough="updateBufferedRanges"
+          @seeking="updateBufferedRanges"
           @seeked="updateBufferedRanges"
           @timeupdate="handleVideoTimeUpdate"
           @durationchange="handleVideoLoadedMetadata"
@@ -1439,7 +1470,7 @@ function handlePlaybackRateSelect(ev: Event): void {
               <div
                 v-for="(seg, idx) in bufferedRanges"
                 :key="idx"
-                class="absolute inset-y-0 bg-white/30"
+                class="absolute inset-y-0 bg-white/45 transition-[left,width] duration-150"
                 :style="{ left: `${seg.startPct}%`, width: `${seg.widthPct}%` }"
               />
               <div
@@ -1659,71 +1690,6 @@ function handlePlaybackRateSelect(ev: Event): void {
           </div>
         </div>
       </aside>
-    </div>
-
-    <div class="flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-t border-[#dce2ea] bg-[#f8fafc] px-3 py-1.5 text-[#334155]">
-      <div class="flex min-w-0 flex-nowrap items-center gap-2">
-        <span class="max-w-[260px] truncate font-semibold text-[#1e293b]" :title="currentFileName">
-          {{ currentFileName }}
-        </span>
-        <span v-if="mediaInfo" class="shrink-0 tabular-nums text-[11px] text-[#64748b]">
-          {{ formatBytes(mediaInfo.size) }}
-        </span>
-
-        <span
-          v-if="playbackState.kind === 'direct'"
-          class="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[#b8d4fe] bg-[#e6f0ff] px-2 py-0.5 text-[11px] font-medium text-[#0058cc]"
-        >
-          <Play class="h-3 w-3" />
-          Direct Play
-        </span>
-
-        <span
-          v-else-if="playbackState.kind === 'hls-ready' && playbackState.hwAccel === 'copy'"
-          class="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[#bbf7d0] bg-[#f0fdf4] px-2 py-0.5 text-[11px] font-medium text-[#15803d]"
-        >
-          <Play class="h-3 w-3" />
-          비디오 복사 (오디오 변환)
-        </span>
-
-        <span
-          v-else-if="playbackState.kind === 'hls-ready' && playbackState.hwAccel === 'vaapi'"
-          class="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[#99f6e4] bg-[#f0fdfa] px-2 py-0.5 text-[11px] font-medium text-[#0f766e]"
-        >
-          <Cpu class="h-3 w-3" />
-          VAAPI 하드웨어 가속
-        </span>
-
-        <span
-          v-else-if="playbackState.kind === 'hls-ready'"
-          class="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[#fde68a] bg-[#fffbeb] px-2 py-0.5 text-[11px] font-medium text-[#b45309]"
-        >
-          <Cpu class="h-3 w-3" />
-          SW 트랜스코딩
-        </span>
-
-        <span
-          v-if="codecSummary"
-          class="shrink-0 rounded-[3px] border border-[#dce2ea] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#475569]"
-        >
-          {{ codecSummary }}
-        </span>
-
-        <span
-          v-if="activeTrack"
-          class="inline-flex shrink-0 items-center gap-1 rounded-[3px] border border-[#a7f3d0] bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-medium text-[#047857]"
-        >
-          <FileText class="h-3 w-3" />
-          {{ activeTrack.label }}
-        </span>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <a :href="api.downloadUrl({ rootId, relPath: currentRelPath })" class="dsm-btn">
-          <Download class="h-3.5 w-3.5" />
-          원본 저장
-        </a>
-      </div>
     </div>
   </div>
 </template>

@@ -15,6 +15,7 @@ import DsmWindow from './DsmWindow.vue'
 import FileStationApp from '../../apps/file-station/FileStationApp.vue'
 import VideoPlayerApp from '../../apps/video-player/VideoPlayerApp.vue'
 import ImageViewerApp from '../../apps/image-viewer/ImageViewerApp.vue'
+import PdfViewerApp from '../../apps/pdf-viewer/PdfViewerApp.vue'
 import CodeEditorApp from '../../apps/code-editor/CodeEditorApp.vue'
 import MountManagerApp from '../../apps/mount-manager/MountManagerApp.vue'
 import DockerManagerApp from '../../apps/docker-manager/DockerManagerApp.vue'
@@ -130,6 +131,7 @@ function handleLaunchApp(app: DesktopAppDefinition): void {
       return
     case 'video-player':
     case 'image-viewer':
+    case 'pdf-viewer':
     case 'code-editor':
       return
     default: {
@@ -476,6 +478,13 @@ const txSparkline = computed<string>(() =>
         />
         <ImageViewerApp
           v-else-if="win.payload.kind === 'image-viewer'"
+          :window-id="win.id"
+          :root-id="win.payload.rootId"
+          :rel-path="win.payload.relPath"
+          :file-name="win.payload.fileName"
+        />
+        <PdfViewerApp
+          v-else-if="win.payload.kind === 'pdf-viewer'"
           :window-id="win.id"
           :root-id="win.payload.rootId"
           :rel-path="win.payload.relPath"

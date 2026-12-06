@@ -922,6 +922,10 @@ func (h *Handler) handleRaw(accessTier string) http.HandlerFunc {
 			return
 		}
 		defer func() { _ = f.Close() }()
+		if strings.HasSuffix(strings.ToLower(st.Name()), ".pdf") {
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Disposition", "inline")
+		}
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 	}
 }

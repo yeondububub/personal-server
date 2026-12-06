@@ -204,6 +204,21 @@ function sizeClass(size: 'xs' | 'sm' | 'md' | 'lg'): string {
       <path d="M10 47l14-16 10 10 8-9 12 15H10z" fill="#FFFFFF" opacity="0.92" />
     </svg>
 
+    <!-- PDF Viewer: Crisp red-white PDF document icon -->
+    <svg v-else-if="appId === 'pdf-viewer'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+      <defs>
+        <linearGradient id="pdf-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#EF4444" />
+          <stop offset="100%" stop-color="#B91C1C" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#pdf-bg)" />
+      <path d="M19 14h18l9 9v27a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3V17a3 3 0 0 1 3-3z" fill="#FFFFFF" />
+      <path d="M37 14v9h9" fill="#FECACA" />
+      <rect x="20" y="33" width="24" height="11" rx="2.5" fill="#DC2626" />
+      <text x="32" y="41.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#FFFFFF" font-family="sans-serif">PDF</text>
+    </svg>
+
     <!-- Share Manager: teal-blue link chain -->
     <svg v-else-if="appId === 'shares'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
       <defs>

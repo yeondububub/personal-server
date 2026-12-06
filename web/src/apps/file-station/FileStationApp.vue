@@ -41,7 +41,7 @@ import { useDesktopStore } from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
 import { useSettingsStore } from '../../stores/settings'
 import { useTasksStore } from '../../stores/tasks'
-import type { FileEntry, FileKind, FileStatInfo, MountRoot } from '../../types/api'
+import type { FileEntry, FileKind, FileStatInfo, MediaInfo, MountRoot } from '../../types/api'
 import {
   emitDsmFilesChanged,
   hasDsmFileDragData,
@@ -50,7 +50,7 @@ import {
   setDsmFileDragData,
   type DsmFileDragPayload,
 } from '../../utils/fileDrag'
-import { formatBytes, formatDateTime } from '../../utils/format'
+import { formatBytes, formatDateTime, formatDuration } from '../../utils/format'
 import ShareModal from './ShareModal.vue'
 
 const props = defineProps<{
@@ -137,6 +137,7 @@ const clipboard = ref<{
 const propModalOpen = ref(false)
 const propLoading = ref(false)
 const propInfo = ref<FileStatInfo | null>(null)
+const propMediaInfo = ref<MediaInfo | null>(null)
 const permanentDeleteChecked = ref(false)
 
 const isInRecycleBin = computed(
@@ -390,8 +391,20 @@ async function openPropertiesModal(): Promise<void> {
   propModalOpen.value = true
   propLoading.value = true
   propInfo.value = null
+  propMediaInfo.value = null
   try {
-    propInfo.value = await api.statFile({ rootId: currentRootId.value, relPath: targetRel })
+    const stat = await api.statFile({ rootId: currentRootId.value, relPath: targetRel })
+    propInfo.value = stat
+    if (!stat.isDir && stat.kind === 'video') {
+      try {
+        propMediaInfo.value = await api.fetchMediaInfo({
+          rootId: currentRootId.value,
+          relPath: targetRel,
+        })
+      } catch {
+        propMediaInfo.value = null
+      }
+    }
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '속성 조회에 실패했습니다.'
     propModalOpen.value = false
@@ -737,6 +750,18 @@ function handleOpenEntry(entry: FileEntry): void {
       title: `이미지 뷰어 - ${entry.name}`,
       payload: {
         kind: 'image-viewer',
+        rootId: currentRootId.value,
+        relPath: entry.relPath,
+        fileName: entry.name,
+      },
+    })
+    return
+  }
+  if (entry.name.toLowerCase().endsWith('.pdf')) {
+    desktopStore.openWindow({
+      title: `PDF 뷰어 - ${entry.name}`,
+      payload: {
+        kind: 'pdf-viewer',
         rootId: currentRootId.value,
         relPath: entry.relPath,
         fileName: entry.name,
@@ -2219,6 +2244,27 @@ function iconBadgeClass(kind: FileKind): string {
               <span class="col-span-2 font-mono text-[#1f2937]">
                 {{ propInfo.mode }} {{ propInfo.readOnly ? '(읽기 전용)' : '' }}
               </span>
+              <template v-if="propMediaInfo">
+                <span class="col-span-3 mt-1 border-t border-[#eef2f6] pt-2 text-[11px] font-semibold text-[#0086e5]">
+                  미디어 정보
+                </span>
+                <span class="text-[#5a6776]">비디오 코덱</span>
+                <span class="col-span-2 font-mono font-medium text-[#1f2937]">
+                  {{ propMediaInfo.videoCodec ? propMediaInfo.videoCodec.toUpperCase() : '-' }}
+                </span>
+                <span class="text-[#5a6776]">오디오 코덱</span>
+                <span class="col-span-2 font-mono font-medium text-[#1f2937]">
+                  {{ propMediaInfo.audioCodec ? propMediaInfo.audioCodec.toUpperCase() : '-' }}
+                </span>
+                <span class="text-[#5a6776]">재생 시간</span>
+                <span class="col-span-2 tabular-nums text-[#1f2937]">
+                  {{ propMediaInfo.durationSec > 0 ? formatDuration(propMediaInfo.durationSec) : '-' }}
+                </span>
+                <span class="text-[#5a6776]">재생 방식</span>
+                <span class="col-span-2 text-[#1f2937]">
+                  {{ propMediaInfo.playbackMode === 'direct' ? 'Direct Play' : 'HLS 트랜스코딩' }}
+                </span>
+              </template>
             </div>
           </div>
         </div>

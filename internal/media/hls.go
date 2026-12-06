@@ -176,6 +176,7 @@ func BuildFFmpegHLSArgs(inputPath, outDir, vaapiDevice string, copyVideo bool, s
 		}
 		return append(args,
 			"-i", inputPath,
+			"-avoid_negative_ts", "make_zero",
 			"-c:v", "copy",
 			"-c:a", "aac",
 			"-b:a", "192k",

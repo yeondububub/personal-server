@@ -5,6 +5,7 @@ export type AppId =
   | 'file-station'
   | 'video-player'
   | 'image-viewer'
+  | 'pdf-viewer'
   | 'code-editor'
   | 'mounts'
   | 'docker'
@@ -34,6 +35,7 @@ export type WindowPayload =
   | { readonly kind: 'file-station'; readonly initialRootId?: string; readonly initialPath?: string }
   | { readonly kind: 'video-player'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'image-viewer'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
+  | { readonly kind: 'pdf-viewer'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'code-editor'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'mounts' }
   | { readonly kind: 'docker' }
@@ -84,6 +86,15 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     showOnDesktop: false,
     defaultWidth: 880,
     defaultHeight: 600,
+  },
+  {
+    id: 'pdf-viewer',
+    title: 'PDF 뷰어',
+    subtitle: 'PDF 문서 보기 및 탐색',
+    requiresPrivate: false,
+    showOnDesktop: false,
+    defaultWidth: 920,
+    defaultHeight: 660,
   },
   {
     id: 'code-editor',
@@ -246,6 +257,12 @@ export const useDesktopStore = defineStore('desktop', () => {
         case 'image-viewer':
           return (
             w.payload.kind === 'image-viewer' &&
+            w.payload.rootId === params.payload.rootId &&
+            w.payload.relPath === params.payload.relPath
+          )
+        case 'pdf-viewer':
+          return (
+            w.payload.kind === 'pdf-viewer' &&
             w.payload.rootId === params.payload.rootId &&
             w.payload.relPath === params.payload.relPath
           )
