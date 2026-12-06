@@ -595,9 +595,26 @@ async function handlePasswordSave(): Promise<void> {
               <div class="truncate text-[12.5px] font-semibold text-[#1f2937]">{{ task.title }}</div>
               <div v-if="task.detail" class="truncate text-[11px] text-[#5a6776]">{{ task.detail }}</div>
             </div>
-            <Loader2 v-if="task.status === 'running'" class="h-4 w-4 shrink-0 animate-spin text-[#0086e5]" />
-            <CheckCircle2 v-else-if="task.status === 'done'" class="h-4 w-4 shrink-0 text-[#2fb344]" />
-            <XCircle v-else class="h-4 w-4 shrink-0 text-[#d9304f]" />
+            <div class="flex shrink-0 items-center gap-1.5">
+              <span
+                v-if="task.status === 'running' && task.progress !== null"
+                class="font-mono text-[11px] font-semibold text-[#0086e5]"
+              >
+                {{ task.progress }}%
+              </span>
+              <button
+                v-if="task.status === 'running' && task.kind === 'convert'"
+                type="button"
+                class="cursor-pointer rounded px-1.5 py-0.5 text-[10.5px] text-[#d9304f] hover:bg-[#fff0f2]"
+                title="변환 취소"
+                @click="tasksStore.cancelConvertTask(task.id)"
+              >
+                취소
+              </button>
+              <Loader2 v-if="task.status === 'running'" class="h-4 w-4 shrink-0 animate-spin text-[#0086e5]" />
+              <CheckCircle2 v-else-if="task.status === 'done'" class="h-4 w-4 shrink-0 text-[#2fb344]" />
+              <XCircle v-else class="h-4 w-4 shrink-0 text-[#d9304f]" />
+            </div>
           </div>
 
           <div

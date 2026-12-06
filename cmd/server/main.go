@@ -86,13 +86,16 @@ func main() {
 	sysAdminSvc := sysadmin.NewService()
 	sysAdminSvc.SetAuditLogger(logsSvc.RecordFromRequest)
 	filesHandler.SetAuditLogger(logsSvc.RecordFromRequest)
-	filesHandler.SetPermissionChecker(func(r *http.Request, rootID string) (bool, bool) {
+	permCheck := func(r *http.Request, rootID string) (bool, bool) {
 		u, ok := auth.UserFromContext(r.Context())
 		if !ok {
 			return false, false
 		}
 		return authSvc.CheckMountPermission(u.ID, u.Role, rootID)
-	})
+	}
+	filesHandler.SetPermissionChecker(permCheck)
+	mediaHandler.SetAuditLogger(logsSvc.RecordFromRequest)
+	mediaHandler.SetPermissionChecker(permCheck)
 
 	webFS, err := personalserver.WebDistFS()
 	if err != nil {

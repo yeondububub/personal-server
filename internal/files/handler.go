@@ -118,7 +118,7 @@ func ClassifyFile(name string, isDir bool) string {
 	case ".txt", ".md", ".json", ".yaml", ".yml", ".toml", ".ini", ".conf", ".cfg",
 		".sh", ".bash", ".zsh", ".py", ".js", ".ts", ".tsx", ".jsx", ".vue",
 		".html", ".css", ".scss", ".go", ".rs", ".c", ".cpp", ".h", ".hpp",
-		".java", ".kt", ".sql", ".xml", ".srt", ".smi", ".vtt", ".log":
+		".java", ".kt", ".sql", ".xml", ".srt", ".smi", ".vtt", ".ass", ".ssa", ".log":
 		return "code"
 	default:
 		return "file"
@@ -218,7 +218,7 @@ func (h *Handler) handleList(accessTier string) http.HandlerFunc {
 		items := make([]Entry, 0, len(dirEntries))
 		for _, de := range dirEntries {
 			name := de.Name()
-			if strings.HasPrefix(name, ".ps-atomic-") || strings.HasPrefix(name, ".ps-upload-") {
+			if strings.HasPrefix(name, ".ps-atomic-") || strings.HasPrefix(name, ".ps-upload-") || strings.HasPrefix(name, ".ps-convert-") {
 				continue
 			}
 			if cleanRel == recycleDirName && name == recycleMetaName {
@@ -865,7 +865,7 @@ func (h *Handler) handleDownloadBatchZip(accessTier string) http.HandlerFunc {
 					return nil
 				}
 				name := d.Name()
-				if strings.HasPrefix(name, ".ps-atomic-") || strings.HasPrefix(name, ".ps-upload-") {
+				if strings.HasPrefix(name, ".ps-atomic-") || strings.HasPrefix(name, ".ps-upload-") || strings.HasPrefix(name, ".ps-convert-") {
 					return nil
 				}
 				resolved, err := filepath.EvalSymlinks(curr)

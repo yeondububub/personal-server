@@ -21,7 +21,7 @@ export interface UploadTaskItem {
   completedAt: number | null
 }
 
-export type BackgroundTaskKind = 'move' | 'delete' | 'zip' | 'docker' | 'wargame' | 'other'
+export type BackgroundTaskKind = 'move' | 'delete' | 'zip' | 'docker' | 'wargame' | 'convert' | 'other'
 export type BackgroundTaskStatus = 'running' | 'done' | 'error'
 
 export interface BackgroundTaskItem {
@@ -50,6 +50,7 @@ export const useTasksStore = defineStore('tasks', () => {
   const pendingQueue: PendingUploadEntry[] = []
   const controllers = new Map<string, AbortController>()
   let workerRunning = false
+  let convertPollTimer: ReturnType<typeof setInterval> | null = null
   let seq = 1
 
   const activeUploadCount = computed(
@@ -233,12 +234,116 @@ export const useTasksStore = defineStore('tasks', () => {
     tasks.value = tasks.value.filter((t) => t.status === 'running')
   }
 
+  async function syncConvertJobs(): Promise<void> {
+    try {
+      const jobs = await api.listVideoConverts()
+      let hasRunning = false
+      const changedRoots = new Set<string>()
+
+      for (const job of jobs) {
+        const taskId = `convert:${job.id}`
+        let existing = tasks.value.find((t) => t.id === taskId)
+        const accelLabel =
+          job.hwAccel === 'vaapi' ? 'VAAPI' : job.hwAccel === 'copy' ? '비디오 복사' : 'SW H.264'
+        const detail =
+          job.status === 'queued'
+            ? '대기 중...'
+            : job.status === 'running'
+              ? `${accelLabel} · ${job.dstFileName}`
+              : job.status === 'done'
+                ? `완료 → ${job.dstFileName}`
+                : job.error || '변환 실패'
+
+        if (!existing) {
+          if (job.status !== 'queued' && job.status !== 'running') continue
+          existing = {
+            id: taskId,
+            kind: 'convert',
+            title: `MP4 변환 (${job.fileName})`,
+            detail,
+            progress: job.progress,
+            status: 'running',
+            error: '',
+            createdAt: job.createdAt * 1000,
+            completedAt: null,
+          }
+          tasks.value.unshift(existing)
+        } else {
+          existing.detail = detail
+          existing.progress = job.status === 'done' ? 100 : job.progress
+          if (job.status === 'done' && existing.status === 'running') {
+            existing.status = 'done'
+            existing.completedAt = Date.now()
+            changedRoots.add(job.rootId)
+          } else if ((job.status === 'error' || job.status === 'cancelled') && existing.status === 'running') {
+            existing.status = 'error'
+            existing.error = job.error || '변환 취소됨'
+            existing.completedAt = Date.now()
+          }
+        }
+
+        if (job.status === 'queued' || job.status === 'running') {
+          hasRunning = true
+        }
+      }
+
+      if (changedRoots.size > 0) {
+        emitDsmFilesChanged(Array.from(changedRoots))
+      }
+      if (!hasRunning && convertPollTimer) {
+        clearInterval(convertPollTimer)
+        convertPollTimer = null
+      }
+    } catch {
+      return
+    }
+  }
+
+  function ensureConvertPolling(): void {
+    if (convertPollTimer) return
+    convertPollTimer = setInterval(() => {
+      void syncConvertJobs()
+    }, 1500)
+  }
+
+  async function startVideoConvert(params: {
+    readonly rootId: string
+    readonly relPath: string
+    readonly replaceOriginal?: boolean
+  }): Promise<void> {
+    const job = await api.startVideoConvert(params)
+    const taskId = `convert:${job.id}`
+    tasks.value.unshift({
+      id: taskId,
+      kind: 'convert',
+      title: `MP4 변환 (${job.fileName})`,
+      detail: `준비 중 → ${job.dstFileName}`,
+      progress: 0,
+      status: 'running',
+      error: '',
+      createdAt: Date.now(),
+      completedAt: null,
+    })
+    ensureConvertPolling()
+  }
+
+  async function cancelConvertTask(taskId: string): Promise<void> {
+    if (!taskId.startsWith('convert:')) return
+    const jobId = taskId.slice('convert:'.length)
+    await api.cancelVideoConvert(jobId)
+    await syncConvertJobs()
+  }
+
   function resetAll(): void {
     for (const ctrl of controllers.values()) {
       ctrl.abort()
     }
     controllers.clear()
     pendingQueue.length = 0
+    if (convertPollTimer) {
+      clearInterval(convertPollTimer)
+      convertPollTimer = null
+    }
     uploads.value = []
     tasks.value = []
   }
@@ -257,6 +362,9 @@ export const useTasksStore = defineStore('tasks', () => {
     finishTask,
     failTask,
     clearFinishedTasks,
+    startVideoConvert,
+    cancelConvertTask,
+    syncConvertJobs,
     resetAll,
   }
 })

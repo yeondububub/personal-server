@@ -413,6 +413,26 @@ export interface HlsStartResult {
   readonly startSec: number
 }
 
+export type ConvertJobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled'
+
+export interface ConvertJob {
+  readonly id: string
+  readonly rootId: string
+  readonly srcRelPath: string
+  readonly dstRelPath: string
+  readonly fileName: string
+  readonly dstFileName: string
+  readonly status: ConvertJobStatus
+  readonly progress: number
+  readonly hwAccel: HlsHwAccel
+  readonly durationSec: number
+  readonly outTimeSec: number
+  readonly replaceOriginal: boolean
+  readonly error: string
+  readonly createdAt: number
+  readonly updatedAt: number
+}
+
 export interface ShareItem {
   readonly token: string
   readonly rootId: string
@@ -1921,4 +1941,48 @@ export function parseServiceLogs(payload: unknown): ServiceLogsResult {
     unit: readString(payload, 'unit'),
     lines: readStringArray(payload, 'lines'),
   }
+}
+
+export function parseConvertJob(item: unknown): ConvertJob | null {
+  if (!isRecord(item)) return null
+  const id = readString(item, 'id')
+  if (id === '') return null
+  const rawStatus = readString(item, 'status', 'queued')
+  const status: ConvertJobStatus =
+    rawStatus === 'running' ||
+    rawStatus === 'done' ||
+    rawStatus === 'error' ||
+    rawStatus === 'cancelled'
+      ? rawStatus
+      : 'queued'
+  const rawAccel = readString(item, 'hwAccel', 'software')
+  const hwAccel: HlsHwAccel =
+    rawAccel === 'vaapi' || rawAccel === 'copy' ? rawAccel : 'software'
+  return {
+    id,
+    rootId: readString(item, 'rootId'),
+    srcRelPath: readString(item, 'srcRelPath'),
+    dstRelPath: readString(item, 'dstRelPath'),
+    fileName: readString(item, 'fileName'),
+    dstFileName: readString(item, 'dstFileName'),
+    status,
+    progress: readNumber(item, 'progress'),
+    hwAccel,
+    durationSec: readNumber(item, 'durationSec'),
+    outTimeSec: readNumber(item, 'outTimeSec'),
+    replaceOriginal: readBoolean(item, 'replaceOriginal'),
+    error: readString(item, 'error'),
+    createdAt: readNumber(item, 'createdAt'),
+    updatedAt: readNumber(item, 'updatedAt'),
+  }
+}
+
+export function parseConvertJobsList(payload: unknown): readonly ConvertJob[] {
+  const listRaw = extractListArray(payload, 'jobs')
+  const out: ConvertJob[] = []
+  for (const item of listRaw) {
+    const parsed = parseConvertJob(item)
+    if (parsed) out.push(parsed)
+  }
+  return out
 }

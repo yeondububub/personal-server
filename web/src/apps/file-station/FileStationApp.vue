@@ -147,6 +147,17 @@ const propInfo = ref<FileStatInfo | null>(null)
 const propMediaInfo = ref<MediaInfo | null>(null)
 const permanentDeleteChecked = ref(false)
 
+// Video Convert modal
+const convertTarget = ref<{
+  readonly rootId: string
+  readonly relPath: string
+  readonly name: string
+  readonly videoCodec: string
+  readonly audioCodec: string
+} | null>(null)
+const convertReplaceOriginal = ref(false)
+const convertSubmitting = ref(false)
+
 const isInRecycleBin = computed(
   () => currentRelPath.value === '#recycle' || currentRelPath.value.startsWith('#recycle/'),
 )
@@ -182,7 +193,29 @@ type DialogState =
   | { readonly kind: 'delete'; readonly entries: readonly FileEntry[] }
 
 const dialog = ref<DialogState>({ kind: 'none' })
+const dialogInputRef = ref<HTMLInputElement | null>(null)
 const shareTarget = ref<{ readonly rootId: string; readonly relPath: string; readonly name: string } | null>(null)
+
+watch(
+  () => dialog.value.kind,
+  (kind) => {
+    if (kind !== 'mkdir' && kind !== 'new-file' && kind !== 'rename') return
+    void nextTick(() => {
+      const el = dialogInputRef.value
+      if (!el) return
+      el.focus()
+      if (kind === 'rename') {
+        const val = el.value
+        const dot = val.lastIndexOf('.')
+        if (dot > 0) {
+          el.setSelectionRange(0, dot)
+        } else {
+          el.select()
+        }
+      }
+    })
+  },
+)
 
 const canGoBack = computed(() => navIndex.value > 0)
 const canGoForward = computed(() => navIndex.value >= 0 && navIndex.value < navHistory.value.length - 1)
@@ -388,6 +421,50 @@ async function extractSelectedZip(): Promise<void> {
     const msg = err instanceof Error ? err.message : 'ZIP 압축 해제에 실패했습니다.'
     errorMessage.value = msg
     tasksStore.failTask(taskId, msg)
+  }
+}
+
+async function openConvertDialogFor(entry: {
+  readonly relPath: string
+  readonly name: string
+}): Promise<void> {
+  closePopups()
+  if (!currentRootId.value || currentReadOnly.value) return
+  convertReplaceOriginal.value = false
+  let videoCodec = ''
+  let audioCodec = ''
+  try {
+    const info = await api.fetchMediaInfo({ rootId: currentRootId.value, relPath: entry.relPath })
+    videoCodec = info.videoCodec
+    audioCodec = info.audioCodec
+  } catch {
+    // Proceed even if quick probe fails; server probes again before converting.
+  }
+  convertTarget.value = {
+    rootId: currentRootId.value,
+    relPath: entry.relPath,
+    name: entry.name,
+    videoCodec,
+    audioCodec,
+  }
+}
+
+async function submitVideoConvert(): Promise<void> {
+  const target = convertTarget.value
+  if (!target || convertSubmitting.value) return
+  convertSubmitting.value = true
+  errorMessage.value = ''
+  try {
+    await tasksStore.startVideoConvert({
+      rootId: target.rootId,
+      relPath: target.relPath,
+      replaceOriginal: convertReplaceOriginal.value,
+    })
+    convertTarget.value = null
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '영상 변환을 시작하지 못했습니다.'
+  } finally {
+    convertSubmitting.value = false
   }
 }
 
@@ -1793,6 +1870,21 @@ function iconBadgeClass(kind: FileKind): string {
             >
               <button
                 type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="!selectedEntry || selectedEntry.isDir || selectedEntry.kind !== 'video' || currentReadOnly"
+                :title="
+                  !selectedEntry || selectedEntry.isDir || selectedEntry.kind !== 'video'
+                    ? '변환할 영상 파일을 먼저 선택하세요'
+                    : 'MP4 (H.264/AAC)로 변환'
+                "
+                @click="selectedEntry && openConvertDialogFor(selectedEntry)"
+              >
+                <Film class="h-3.5 w-3.5 text-[#0086e5]" />
+                <span>MP4 (H.264/AAC)로 변환</span>
+              </button>
+              <div class="my-1 border-t border-[#eef2f6]" />
+              <button
+                type="button"
                 class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
                 @click="openShareManager"
               >
@@ -2286,9 +2378,9 @@ function iconBadgeClass(kind: FileKind): string {
           <template v-if="dialog.kind === 'mkdir' || dialog.kind === 'new-file' || dialog.kind === 'rename'">
             <label class="mb-1.5 block text-[12px] font-medium text-[#5a6776]">이름</label>
             <input
+              ref="dialogInputRef"
               v-model="dialog.value"
               type="text"
-              autofocus
               class="dsm-input w-full"
               :placeholder="dialog.kind === 'new-file' ? 'example.yaml' : '이름 입력'"
             />
@@ -2398,6 +2490,19 @@ function iconBadgeClass(kind: FileKind): string {
                 <span class="col-span-2 text-[#1f2937]">
                   {{ propMediaInfo.playbackMode === 'direct' ? 'Direct Play' : 'HLS 트랜스코딩' }}
                 </span>
+                <div v-if="!currentReadOnly && propInfo" class="col-span-3 pt-2">
+                  <button
+                    type="button"
+                    class="dsm-btn dsm-btn-primary w-full justify-center"
+                    @click="
+                      propModalOpen = false;
+                      openConvertDialogFor({ relPath: propInfo.relPath, name: propInfo.name })
+                    "
+                  >
+                    <Film class="h-3.5 w-3.5" />
+                    <span>Direct Play용 MP4 (H.264/AAC)로 변환</span>
+                  </button>
+                </div>
               </template>
             </div>
           </div>
@@ -2405,6 +2510,70 @@ function iconBadgeClass(kind: FileKind): string {
 
         <div class="flex justify-end border-t border-[#e5e9ef] bg-white px-4 py-2.5">
           <button type="button" class="dsm-btn !rounded-full !px-5" @click="propModalOpen = false">확인</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Video Convert Modal -->
+    <div
+      v-if="convertTarget"
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
+      @click.self="convertTarget = null"
+    >
+      <div class="w-full max-w-md overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
+        <div class="flex items-center justify-between border-b border-[#e5e9ef] bg-white px-4 py-3 text-[13px] font-semibold text-[#2b3643]">
+          <div class="flex items-center gap-2">
+            <Film class="h-4 w-4 text-[#0086e5]" />
+            <span>MP4 (H.264 / AAC) 변환</span>
+          </div>
+          <button
+            type="button"
+            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] hover:bg-[#eef2f6]"
+            @click="convertTarget = null"
+          >
+            <X class="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div class="space-y-3 p-4 text-[12px]">
+          <div class="rounded-[4px] border border-[#e5e9ef] bg-[#f8fafc] p-3">
+            <div class="truncate font-semibold text-[#1f2937]" :title="convertTarget.name">
+              {{ convertTarget.name }}
+            </div>
+            <div class="mt-1.5 flex items-center gap-2 text-[11px] text-[#5a6776]">
+              <span>현재 코덱:</span>
+              <span class="rounded bg-white px-1.5 py-0.5 font-mono text-[#334155] border border-[#dce2ea]">
+                {{ (convertTarget.videoCodec || '?').toUpperCase() }} / {{ (convertTarget.audioCodec || '?').toUpperCase() }}
+              </span>
+              <span>→</span>
+              <span class="rounded bg-[#e7f3ff] px-1.5 py-0.5 font-mono font-semibold text-[#0058cc]">
+                H.264 / AAC (MP4)
+              </span>
+            </div>
+          </div>
+
+          <p class="leading-relaxed text-[#5a6776]">
+            브라우저에서 CPU 부담 없이 바로 재생(Direct Play)할 수 있는 MP4(H.264/AAC, FastStart) 파일로 백그라운드에서 변환합니다. 진행률은 상단 작업 관리자에서 확인할 수 있습니다.
+          </p>
+
+          <label class="flex cursor-pointer items-center gap-2 rounded-[4px] border border-[#fde68a] bg-[#fffbeb] px-3 py-2 text-[11.5px] text-[#92400e]">
+            <input v-model="convertReplaceOriginal" type="checkbox" class="h-3.5 w-3.5 accent-[#d97706]" />
+            <span>변환 완료 후 원본 파일 삭제(교체)</span>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 border-t border-[#e5e9ef] bg-white px-4 py-2.5">
+          <button type="button" class="dsm-btn !rounded-full !px-4" @click="convertTarget = null">
+            취소
+          </button>
+          <button
+            type="button"
+            class="dsm-btn dsm-btn-primary !rounded-full !px-5"
+            :disabled="convertSubmitting"
+            @click="submitVideoConvert"
+          >
+            {{ convertSubmitting ? '시작 중...' : '변환 시작' }}
+          </button>
         </div>
       </div>
     </div>

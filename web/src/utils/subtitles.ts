@@ -211,14 +211,76 @@ export function parseSMI(smi: string): readonly SubtitleCue[] {
   return sortCues(cues)
 }
 
+export function parseASS(ass: string): readonly SubtitleCue[] {
+  const normalized = ass.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  let startIdx = 1
+  let endIdx = 2
+  let textIdx = 9
+  let inEvents = false
+  const cues: SubtitleCue[] = []
+
+  for (const rawLine of normalized.split('\n')) {
+    const line = rawLine.trim()
+    if (line === '' || line.startsWith(';')) continue
+    if (line.startsWith('[') && line.endsWith(']')) {
+      inEvents = line.toLowerCase() === '[events]'
+      continue
+    }
+    if (inEvents && line.toLowerCase().startsWith('format:')) {
+      const cols = line.slice('format:'.length).split(',')
+      cols.forEach((col, idx) => {
+        const name = col.trim().toLowerCase()
+        if (name === 'start') startIdx = idx
+        else if (name === 'end') endIdx = idx
+        else if (name === 'text') textIdx = idx
+      })
+      continue
+    }
+    if (!line.toLowerCase().startsWith('dialogue:')) continue
+    const payload = line.slice('dialogue:'.length).trim()
+    const parts: string[] = []
+    let cursor = 0
+    for (let i = 0; i < textIdx; i += 1) {
+      const comma = payload.indexOf(',', cursor)
+      if (comma === -1) break
+      parts.push(payload.slice(cursor, comma))
+      cursor = comma + 1
+    }
+    parts.push(payload.slice(cursor))
+    if (parts.length <= textIdx) continue
+
+    const startSec = parseTimestampSec(parts[startIdx] ?? '')
+    const endSec = parseTimestampSec(parts[endIdx] ?? '')
+    if (startSec === null || endSec === null || endSec <= startSec) continue
+
+    const rawText = parts[textIdx] ?? ''
+    if (/\{\\[^}]*p[1-9][^}]*\}/.test(rawText)) continue
+    const prepared = rawText
+      .replace(/\{[^}]*\}/g, '')
+      .replace(/\\N/g, '\n')
+      .replace(/\\n/g, '\n')
+      .replace(/\\h/g, ' ')
+    const text = cleanCueText(prepared)
+    if (text === '') continue
+
+    cues.push({ startSec, endSec, text })
+  }
+
+  return sortCues(cues)
+}
+
 export function parseSubtitleFile(filename: string, raw: string): readonly SubtitleCue[] {
   const lower = filename.trim().toLowerCase()
   if (lower.endsWith('.vtt')) return parseWebVTT(raw)
   if (lower.endsWith('.srt')) return parseSRT(raw)
   if (lower.endsWith('.smi') || lower.endsWith('.sami')) return parseSMI(raw)
+  if (lower.endsWith('.ass') || lower.endsWith('.ssa')) return parseASS(raw)
 
   const head = raw.replace(/^\uFEFF/, '').trimStart().slice(0, 256).toUpperCase()
   if (head.startsWith('WEBVTT')) return parseWebVTT(raw)
+  if (head.includes('[SCRIPT INFO]') || head.includes('[EVENTS]') || /^DIALOGUE:/m.test(head)) {
+    return parseASS(raw)
+  }
   if (head.includes('<SAMI') || head.includes('<SYNC')) return parseSMI(raw)
   if (raw.includes('-->')) return parseSRT(raw)
   return []

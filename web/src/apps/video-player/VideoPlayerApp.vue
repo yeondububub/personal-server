@@ -863,10 +863,17 @@ function handleStageDrop(ev: DragEvent): void {
   const file = ev.dataTransfer?.files?.[0]
   if (!file) return
   const lower = file.name.toLowerCase()
-  if (lower.endsWith('.srt') || lower.endsWith('.smi') || lower.endsWith('.sami') || lower.endsWith('.vtt')) {
+  if (
+    lower.endsWith('.srt') ||
+    lower.endsWith('.smi') ||
+    lower.endsWith('.sami') ||
+    lower.endsWith('.vtt') ||
+    lower.endsWith('.ass') ||
+    lower.endsWith('.ssa')
+  ) {
     void importLocalSubtitleFile(file)
   } else {
-    errorMessage.value = '지원하는 자막 형식(.srt, .smi, .vtt)만 드롭할 수 있습니다.'
+    errorMessage.value = '지원하는 자막 형식(.srt, .smi, .vtt, .ass, .ssa)만 드롭할 수 있습니다.'
   }
 }
 
@@ -1243,7 +1250,7 @@ function handlePlaybackRateSelect(ev: Event): void {
           class="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-[#3b9bff] bg-[#0572ec]/25 text-white"
         >
           <Upload class="h-8 w-8" />
-          <span class="text-[14px] font-semibold">여기에 자막 파일(.srt, .smi, .vtt)을 놓으세요</span>
+          <span class="text-[14px] font-semibold">여기에 자막 파일(.srt, .smi, .vtt, .ass)을 놓으세요</span>
         </div>
 
         <div
@@ -1331,7 +1338,7 @@ function handlePlaybackRateSelect(ev: Event): void {
                 <input
                   ref="subtitleFileInputRef"
                   type="file"
-                  accept=".srt,.smi,.sami,.vtt"
+                  accept=".srt,.smi,.sami,.vtt,.ass,.ssa"
                   class="hidden"
                   @change="handleSubtitleFilePicked"
                 />

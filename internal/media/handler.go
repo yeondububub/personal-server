@@ -18,11 +18,17 @@ import (
 	"personal-server/internal/httputil"
 )
 
+type AuditFunc func(r *http.Request, category, action, target, detail string)
+type PermCheckerFunc func(r *http.Request, rootID string) (canRead bool, canWrite bool)
+
 type Handler struct {
-	db        *sql.DB
-	jail      *files.Jail
-	hls       *HLSManager
-	thumbsDir string
+	db          *sql.DB
+	jail        *files.Jail
+	hls         *HLSManager
+	converter   *ConvertManager
+	thumbsDir   string
+	auditFn     AuditFunc
+	permChecker PermCheckerFunc
 }
 
 func NewHandler(conn *sql.DB, jail *files.Jail, cacheDir string) *Handler {
@@ -37,12 +43,22 @@ func NewHandler(conn *sql.DB, jail *files.Jail, cacheDir string) *Handler {
 		db:        conn,
 		jail:      jail,
 		hls:       NewHLSManager(hlsDir),
+		converter: NewConvertManager(),
 		thumbsDir: thumbsDir,
 	}
 }
 
+func (h *Handler) SetAuditLogger(fn AuditFunc) {
+	h.auditFn = fn
+}
+
+func (h *Handler) SetPermissionChecker(fn PermCheckerFunc) {
+	h.permChecker = fn
+}
+
 func (h *Handler) StartBackground(ctx context.Context) {
 	h.hls.StartBackground(ctx)
+	h.converter.SetBaseContext(ctx)
 }
 
 func (h *Handler) Routes(accessTier string) chi.Router {
@@ -55,6 +71,9 @@ func (h *Handler) Routes(accessTier string) chi.Router {
 	r.Post("/hls/start", h.handleHLSStart(accessTier))
 	r.Get("/hls/{sessionId}/{file}", h.handleHLSFile)
 	r.Delete("/hls/{sessionId}", h.handleHLSDelete)
+	r.Post("/convert", h.handleStartConvert(accessTier))
+	r.Get("/convert", h.handleListConverts)
+	r.Post("/convert/{id}/cancel", h.handleCancelConvert)
 	return r
 }
 

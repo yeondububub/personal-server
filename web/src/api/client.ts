@@ -1,8 +1,11 @@
 import {
   extractErrorMessage,
+  isRecord,
   parseAppSettings,
   parseAuditLogs,
   parseAuthStatus,
+  parseConvertJob,
+  parseConvertJobsList,
   parseCreatedShare,
   parseLoginHistory,
   parseLoginResult,
@@ -53,6 +56,7 @@ import {
   type AuditLogEntry,
   type AuthStatus,
   type ClockFormat,
+  type ConvertJob,
   type LoginHistoryEntry,
   type LoginResult,
   type SessionInfo,
@@ -1103,5 +1107,33 @@ export const api = {
       `/api/sysadmin/services/${encodeURIComponent(unit)}/logs?lines=${encodeURIComponent(String(lines))}`,
     )
     return parseServiceLogs(raw)
+  },
+
+  async startVideoConvert(params: {
+    readonly rootId: string
+    readonly relPath: string
+    readonly replaceOriginal?: boolean
+  }): Promise<ConvertJob> {
+    const raw = await requestJSON('/api/media/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+    const parsed = isRecord(raw) ? parseConvertJob(raw.job) : parseConvertJob(raw)
+    if (!parsed) {
+      throw new Error('변환 작업 응답이 올바르지 않습니다.')
+    }
+    return parsed
+  },
+
+  async listVideoConverts(): Promise<readonly ConvertJob[]> {
+    const raw = await requestJSON('/api/media/convert')
+    return parseConvertJobsList(raw)
+  },
+
+  async cancelVideoConvert(id: string): Promise<void> {
+    await requestJSON(`/api/media/convert/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    })
   },
 }
