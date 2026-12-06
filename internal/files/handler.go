@@ -536,7 +536,7 @@ func (h *Handler) handleDelete(accessTier string) http.HandlerFunc {
 			if st, statErr := os.Lstat(targetReal); statErr == nil {
 				recycledRel, recErr := h.moveToRecycle(rootCfg.Path, targetReal, cleanRel, st)
 				if recErr != nil {
-					httputil.WriteError(w, http.StatusInternalServerError, "휴지통으로 이동하는 데 실패했습니다.")
+					httputil.WriteError(w, http.StatusInternalServerError, fmt.Sprintf("휴지통으로 이동하는 데 실패했습니다 (%v).", recErr))
 					return
 				}
 				h.logAudit(r, "files", "휴지통 이동", req.RootID+"/"+cleanRel, recycledRel)
@@ -550,7 +550,7 @@ func (h *Handler) handleDelete(accessTier string) http.HandlerFunc {
 		}
 
 		if err := os.RemoveAll(targetReal); err != nil {
-			httputil.WriteError(w, http.StatusInternalServerError, "삭제에 실패했습니다.")
+			httputil.WriteError(w, http.StatusInternalServerError, fmt.Sprintf("삭제에 실패했습니다 (%v).", err))
 			return
 		}
 		if isRecycleRel(cleanRel) && cleanRel != recycleDirName {

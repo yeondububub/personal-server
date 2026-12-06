@@ -3,9 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { Plus, RefreshCw, Shield, ShieldAlert, Trash2 } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
+import { useConfirmStore } from '../../stores/confirm'
 import type { FirewallStatus } from '../../types/api'
 
 const authStore = useAuthStore()
+const confirmStore = useConfirmStore()
 const isPrivate = computed(() => authStore.accessTier === 'private')
 
 const loading = ref(false)
@@ -41,7 +43,15 @@ async function refresh(): Promise<void> {
 
 async function handleToggle(enable: boolean): Promise<void> {
   if (busy.value || !isPrivate.value) return
-  if (!enable && !window.confirm('UFW 방화벽을 비활성화하시겠습니까?')) return
+  if (!enable) {
+    const ok = await confirmStore.ask({
+      title: '방화벽 비활성화',
+      message: 'UFW 방화벽을 비활성화하시겠습니까?',
+      confirmText: '비활성화',
+      danger: true,
+    })
+    if (!ok) return
+  }
   busy.value = true
   error.value = ''
   try {
@@ -84,7 +94,13 @@ async function handleAddRule(): Promise<void> {
 
 async function handleDeleteRule(num: number): Promise<void> {
   if (busy.value || !isPrivate.value) return
-  if (!window.confirm(`#${num} 방화벽 규칙을 삭제하시겠습니까?`)) return
+  const ok = await confirmStore.ask({
+    title: '방화벽 규칙 삭제',
+    message: `#${num} 방화벽 규칙을 삭제하시겠습니까?`,
+    confirmText: '삭제',
+    danger: true,
+  })
+  if (!ok) return
   busy.value = true
   error.value = ''
   try {

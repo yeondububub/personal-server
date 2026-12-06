@@ -21,6 +21,22 @@ const isMobile = ref(false)
 
 function checkViewport(): void {
   isMobile.value = window.innerWidth < 768
+  if (isMobile.value || props.win.maximized) return
+  const maxW = Math.max(MIN_WIDTH, window.innerWidth - 16)
+  const maxH = Math.max(MIN_HEIGHT, window.innerHeight - TOPBAR_HEIGHT - 12)
+  const nw = Math.min(props.win.width, maxW)
+  const nh = Math.min(props.win.height, maxH)
+  const nx = Math.max(8, Math.min(props.win.x, Math.max(8, window.innerWidth - nw - 8)))
+  const ny = Math.max(TOPBAR_HEIGHT, Math.min(props.win.y, Math.max(TOPBAR_HEIGHT, window.innerHeight - 48)))
+  if (nx !== props.win.x || ny !== props.win.y || nw !== props.win.width || nh !== props.win.height) {
+    desktopStore.updateBounds({
+      windowId: props.win.id,
+      x: nx,
+      y: ny,
+      width: nw,
+      height: nh,
+    })
+  }
 }
 
 onMounted(() => {

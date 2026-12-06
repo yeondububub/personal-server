@@ -191,6 +191,20 @@ function sizeClass(size: 'xs' | 'sm' | 'md' | 'lg'): string {
       <path d="M27.5 23.5L42 32l-14.5 8.5V23.5z" fill="#FFFFFF" />
     </svg>
 
+    <!-- Audio Player: Emerald music note squircle -->
+    <svg v-else-if="appId === 'audio-player'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+      <defs>
+        <linearGradient id="ap-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#34D399" />
+          <stop offset="100%" stop-color="#059669" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#ap-bg)" />
+      <path d="M27 42V22l19-4v20" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="22.5" cy="42.5" r="5" fill="#FFFFFF" />
+      <circle cx="41.5" cy="38.5" r="5" fill="#FFFFFF" />
+    </svg>
+
     <!-- Image Viewer: Synology Photos vibrant sky/sun landscape -->
     <svg v-else-if="appId === 'image-viewer'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
       <defs>

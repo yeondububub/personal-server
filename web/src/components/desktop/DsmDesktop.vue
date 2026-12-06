@@ -12,8 +12,10 @@ import DsmAppIcon from './DsmAppIcon.vue'
 import DsmTaskbar from './DsmTaskbar.vue'
 import DsmWallpaper from './DsmWallpaper.vue'
 import DsmWindow from './DsmWindow.vue'
+import DsmConfirmModal from './DsmConfirmModal.vue'
 import FileStationApp from '../../apps/file-station/FileStationApp.vue'
 import VideoPlayerApp from '../../apps/video-player/VideoPlayerApp.vue'
+import AudioPlayerApp from '../../apps/audio-player/AudioPlayerApp.vue'
 import ImageViewerApp from '../../apps/image-viewer/ImageViewerApp.vue'
 import PdfViewerApp from '../../apps/pdf-viewer/PdfViewerApp.vue'
 import CodeEditorApp from '../../apps/code-editor/CodeEditorApp.vue'
@@ -130,6 +132,7 @@ function handleLaunchApp(app: DesktopAppDefinition): void {
       desktopStore.openWindow({ title: app.title, payload: { kind: 'settings' } })
       return
     case 'video-player':
+    case 'audio-player':
     case 'image-viewer':
     case 'pdf-viewer':
     case 'code-editor':
@@ -476,6 +479,13 @@ const txSparkline = computed<string>(() =>
           :rel-path="win.payload.relPath"
           :file-name="win.payload.fileName"
         />
+        <AudioPlayerApp
+          v-else-if="win.payload.kind === 'audio-player'"
+          :window-id="win.id"
+          :root-id="win.payload.rootId"
+          :rel-path="win.payload.relPath"
+          :file-name="win.payload.fileName"
+        />
         <ImageViewerApp
           v-else-if="win.payload.kind === 'image-viewer'"
           :window-id="win.id"
@@ -520,6 +530,8 @@ const txSparkline = computed<string>(() =>
       >
         {{ toastMessage }}
       </div>
+
+      <DsmConfirmModal />
     </main>
   </div>
 </template>

@@ -3,9 +3,11 @@ import { onMounted, ref } from 'vue'
 import { FolderLock, KeyRound, Plus, RefreshCw, Shield, Trash2, UserPlus, Users } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
+import { useConfirmStore } from '../../stores/confirm'
 import type { ManagedUser, MountPerm, MountRoot, UserRole } from '../../types/api'
 
 const authStore = useAuthStore()
+const confirmStore = useConfirmStore()
 
 const loading = ref(false)
 const busy = ref(false)
@@ -131,7 +133,13 @@ async function handleResetPassword(): Promise<void> {
 
 async function handleDeleteUser(u: ManagedUser): Promise<void> {
   if (busy.value) return
-  if (!window.confirm(`사용자 '${u.username}' 계정을 삭제하시겠습니까?`)) return
+  const ok = await confirmStore.ask({
+    title: '사용자 삭제',
+    message: `사용자 '${u.username}' 계정을 삭제하시겠습니까?`,
+    confirmText: '삭제',
+    danger: true,
+  })
+  if (!ok) return
   busy.value = true
   error.value = ''
   try {

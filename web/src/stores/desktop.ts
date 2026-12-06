@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 export type AppId =
   | 'file-station'
   | 'video-player'
+  | 'audio-player'
   | 'image-viewer'
   | 'pdf-viewer'
   | 'code-editor'
@@ -34,6 +35,7 @@ export interface TerminalLaunchTarget {
 export type WindowPayload =
   | { readonly kind: 'file-station'; readonly initialRootId?: string; readonly initialPath?: string }
   | { readonly kind: 'video-player'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
+  | { readonly kind: 'audio-player'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'image-viewer'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'pdf-viewer'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
   | { readonly kind: 'code-editor'; readonly rootId: string; readonly relPath: string; readonly fileName: string }
@@ -77,6 +79,15 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     showOnDesktop: false,
     defaultWidth: 900,
     defaultHeight: 560,
+  },
+  {
+    id: 'audio-player',
+    title: '오디오 플레이어',
+    subtitle: '음악 및 오디오 재생',
+    requiresPrivate: false,
+    showOnDesktop: false,
+    defaultWidth: 460,
+    defaultHeight: 500,
   },
   {
     id: 'image-viewer',
@@ -251,6 +262,12 @@ export const useDesktopStore = defineStore('desktop', () => {
         case 'video-player':
           return (
             w.payload.kind === 'video-player' &&
+            w.payload.rootId === params.payload.rootId &&
+            w.payload.relPath === params.payload.relPath
+          )
+        case 'audio-player':
+          return (
+            w.payload.kind === 'audio-player' &&
             w.payload.rootId === params.payload.rootId &&
             w.payload.relPath === params.payload.relPath
           )

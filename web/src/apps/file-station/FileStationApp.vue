@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Folder,
   Film,
@@ -30,13 +30,17 @@ import {
   FolderOpen,
   Info,
   Link2,
+  MoreVertical,
   PackageOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   Scissors,
   X,
 } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
+import { useConfirmStore } from '../../stores/confirm'
 import { useDesktopStore } from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
 import { useSettingsStore } from '../../stores/settings'
@@ -60,6 +64,7 @@ const props = defineProps<{
 }>()
 
 const authStore = useAuthStore()
+const confirmStore = useConfirmStore()
 const desktopStore = useDesktopStore()
 const mountsStore = useMountsStore()
 const settingsStore = useSettingsStore()
@@ -105,12 +110,14 @@ const navHistory = ref<readonly NavLocation[]>([])
 const navIndex = ref(-1)
 
 // Expandable sidebar folder tree
+const sidebarOpen = ref(typeof window === 'undefined' ? true : window.innerWidth >= 768)
 const serverTreeExpanded = ref(true)
 const expandedRoots = ref<Record<string, boolean>>({})
 const rootSubfolders = ref<Record<string, readonly FileEntry[]>>({})
 
 // Toolbar dropdown & right-click context menu
 const openMenu = ref<ToolbarMenu>('none')
+const contextMenuRef = ref<HTMLDivElement | null>(null)
 const contextMenu = ref<ContextMenuState>({ open: false, x: 0, y: 0, mode: 'blank' })
 
 // Advanced search state
@@ -430,7 +437,13 @@ async function restoreSelectedFromRecycle(): Promise<void> {
 async function handleEmptyRecycleBin(): Promise<void> {
   closePopups()
   if (!currentRootId.value || currentReadOnly.value) return
-  if (!window.confirm('이 공유 폴더의 휴지통(#recycle)을 영구적으로 비우시겠습니까?')) return
+  const ok = await confirmStore.ask({
+    title: '휴지통 비우기',
+    message: '이 공유 폴더의 휴지통(#recycle)을 영구적으로 비우시겠습니까?',
+    confirmText: '비우기',
+    danger: true,
+  })
+  if (!ok) return
   errorMessage.value = ''
   try {
     await api.emptyRecycle(currentRootId.value)
@@ -499,19 +512,40 @@ function handleRowClick(ev: MouseEvent, entry: FileEntry): void {
 
 function openContextMenuAt(ev: MouseEvent, mode: 'entry' | 'blank'): void {
   openMenu.value = 'none'
-  const box = containerRef.value?.getBoundingClientRect()
-  const menuW = 200
-  const menuH = mode === 'entry' ? 240 : 150
-  const relX = box ? ev.clientX - box.left : ev.clientX
-  const relY = box ? ev.clientY - box.top : ev.clientY
-  const maxX = box ? Math.max(8, box.width - menuW - 8) : relX
-  const maxY = box ? Math.max(8, box.height - menuH - 8) : relY
+  const margin = 8
+  const estW = 200
+  const estH = mode === 'entry' ? 320 : 180
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const initX = Math.min(Math.max(margin, ev.clientX), Math.max(margin, vw - estW - margin))
+  const initY = Math.min(Math.max(margin, ev.clientY), Math.max(margin, vh - estH - margin))
   contextMenu.value = {
     open: true,
-    x: Math.min(Math.max(8, relX), maxX),
-    y: Math.min(Math.max(8, relY), maxY),
+    x: initX,
+    y: initY,
     mode,
   }
+  void nextTick(() => {
+    const el = contextMenuRef.value
+    if (!el || !contextMenu.value.open) return
+    const rect = el.getBoundingClientRect()
+    let x = ev.clientX
+    let y = ev.clientY
+    if (x + rect.width + margin > vw) {
+      x = Math.max(margin, vw - rect.width - margin)
+    }
+    if (y + rect.height + margin > vh) {
+      y = Math.max(margin, ev.clientY - rect.height)
+      if (y + rect.height + margin > vh) {
+        y = Math.max(margin, vh - rect.height - margin)
+      }
+    }
+    contextMenu.value = {
+      ...contextMenu.value,
+      x: Math.max(margin, x),
+      y: Math.max(margin, y),
+    }
+  })
 }
 
 function handleRowContextMenu(ev: MouseEvent, entry: FileEntry): void {
@@ -666,12 +700,75 @@ let unsubscribeFilesChanged: (() => void) | null = null
 function handleKeydown(ev: KeyboardEvent): void {
   if (ev.key === 'Escape') {
     closePopups()
+    return
   }
+  if (desktopStore.activeWindowId !== props.windowId) return
+  if (dialog.value.kind !== 'none' || propModalOpen.value || shareTarget.value !== null || confirmStore.current !== null) {
+    return
+  }
+  if (ev.target instanceof HTMLElement) {
+    const tag = ev.target.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.target.isContentEditable) {
+      return
+    }
+  }
+
+  const mod = ev.metaKey || ev.ctrlKey
+  if (mod && ev.key.toLowerCase() === 'a') {
+    ev.preventDefault()
+    selectedPaths.value = visibleEntries.value.map((e) => e.relPath)
+    return
+  }
+  if (mod && ev.key.toLowerCase() === 'c') {
+    if (selectedEntries.value.length > 0) {
+      ev.preventDefault()
+      copySelectionToClipboard('copy')
+    }
+    return
+  }
+  if (mod && ev.key.toLowerCase() === 'x') {
+    if (selectedEntries.value.length > 0 && !currentReadOnly.value) {
+      ev.preventDefault()
+      copySelectionToClipboard('cut')
+    }
+    return
+  }
+  if (mod && ev.key.toLowerCase() === 'v') {
+    if (clipboard.value && !currentReadOnly.value) {
+      ev.preventDefault()
+      void pasteClipboardHere()
+    }
+    return
+  }
+  if (ev.key === 'F2' && selectedEntry.value && !currentReadOnly.value) {
+    ev.preventDefault()
+    openRenameDialog()
+    return
+  }
+  if ((ev.key === 'Delete' || ev.key === 'Backspace') && selectedEntries.value.length > 0 && !currentReadOnly.value) {
+    ev.preventDefault()
+    openDeleteDialog()
+    return
+  }
+  if (ev.key === 'Enter' && selectedEntry.value) {
+    ev.preventDefault()
+    handleOpenEntry(selectedEntry.value)
+  }
+}
+
+function handleGlobalPointerDown(ev: PointerEvent): void {
+  if (!contextMenu.value.open) return
+  const target = ev.target
+  if (target instanceof Node && contextMenuRef.value?.contains(target)) {
+    return
+  }
+  contextMenu.value = { open: false, x: 0, y: 0, mode: 'blank' }
 }
 
 onMounted(() => {
   void refreshRoots(props.initialRootId, props.initialPath)
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('pointerdown', handleGlobalPointerDown)
   unsubscribeFilesChanged = onDsmFilesChanged(({ roots: changedRoots }) => {
     if (currentRootId.value && changedRoots.includes(currentRootId.value)) {
       void loadDirectory(currentRootId.value, currentRelPath.value, false)
@@ -686,6 +783,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('pointerdown', handleGlobalPointerDown)
   if (unsubscribeFilesChanged) {
     unsubscribeFilesChanged()
     unsubscribeFilesChanged = null
@@ -738,6 +836,18 @@ function handleOpenEntry(entry: FileEntry): void {
       title: `Media Player - ${entry.name}`,
       payload: {
         kind: 'video-player',
+        rootId: currentRootId.value,
+        relPath: entry.relPath,
+        fileName: entry.name,
+      },
+    })
+    return
+  }
+  if (entry.kind === 'audio') {
+    desktopStore.openWindow({
+      title: `오디오 플레이어 - ${entry.name}`,
+      payload: {
+        kind: 'audio-player',
         rootId: currentRootId.value,
         relPath: entry.relPath,
         fileName: entry.name,
@@ -1244,7 +1354,7 @@ function iconBadgeClass(kind: FileKind): string {
     />
 
     <!-- Synology DSM 7 Left Folder Tree Sidebar -->
-    <aside class="flex w-52 shrink-0 flex-col border-r border-[#e5e9ef] bg-white">
+    <aside v-if="sidebarOpen" class="flex w-52 shrink-0 flex-col border-r border-[#e5e9ef] bg-white">
       <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
         <!-- Server Root Tree Header -->
         <button
@@ -1319,6 +1429,15 @@ function iconBadgeClass(kind: FileKind): string {
       <!-- Top Row 1: Back / Forward / Refresh + Breadcrumb Bar (No Favorites Star) + Search -->
       <div class="flex shrink-0 items-center gap-2 px-3.5 pt-2.5 pb-1.5">
         <div class="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            class="flex h-[29px] w-7 cursor-pointer items-center justify-center rounded-[4px] bg-[#eef2f6] text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937]"
+            :title="sidebarOpen ? '폴더 트리 숨기기' : '폴더 트리 표시'"
+            @click="sidebarOpen = !sidebarOpen"
+          >
+            <PanelLeftClose v-if="sidebarOpen" class="h-4 w-4" />
+            <PanelLeftOpen v-else class="h-4 w-4" />
+          </button>
           <div class="inline-flex overflow-hidden rounded-[4px] bg-[#eef2f6]">
             <button
               type="button"
@@ -1828,11 +1947,12 @@ function iconBadgeClass(kind: FileKind): string {
                   <ArrowDown v-else-if="sortField === 'modTime' && sortDir === 'desc'" class="h-3 w-3 text-[#0086e5]" />
                 </span>
               </th>
+              <th class="w-9 px-1" />
             </tr>
           </thead>
           <tbody>
             <tr v-if="!loading && visibleEntries.length === 0">
-              <td colspan="5" class="px-4 py-16 text-center text-[12px] text-[#7f8c9a]">
+              <td colspan="6" class="px-4 py-16 text-center text-[12px] text-[#7f8c9a]">
                 {{
                   searchQuery.trim()
                     ? `'${searchQuery.trim()}'에 일치하는 항목이 없습니다.`
@@ -1887,6 +2007,16 @@ function iconBadgeClass(kind: FileKind): string {
               <td class="hidden whitespace-nowrap px-3 tabular-nums text-[#5a6776] sm:table-cell">
                 {{ formatDateTime(entry.modTime) }}
               </td>
+              <td class="px-1 text-center" @click.stop>
+                <button
+                  type="button"
+                  class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#7f8c9a] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937]"
+                  title="작업 메뉴"
+                  @click="handleRowContextMenu($event, entry)"
+                >
+                  <MoreVertical class="h-3.5 w-3.5" />
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -1935,12 +2065,15 @@ function iconBadgeClass(kind: FileKind): string {
     </div>
 
     <!-- Synology DSM 7 Right-Click Context Menu -->
-    <div
-      v-if="contextMenu.open"
-      class="absolute z-50 w-48 overflow-hidden rounded-[4px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_10px_28px_rgba(0,0,0,0.22)]"
-      :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
-      @click.stop
-    >
+    <Teleport to="body">
+      <div
+        v-if="contextMenu.open"
+        ref="contextMenuRef"
+        class="fixed z-[250] max-h-[calc(100vh-16px)] w-48 overflow-y-auto rounded-[4px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_10px_28px_rgba(0,0,0,0.22)]"
+        :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+        @click.stop
+        @contextmenu.prevent
+      >
       <template v-if="contextMenu.mode === 'entry'">
         <button
           v-if="selectedEntry"
@@ -2120,7 +2253,8 @@ function iconBadgeClass(kind: FileKind): string {
           <span>새로고침</span>
         </button>
       </template>
-    </div>
+      </div>
+    </Teleport>
 
     <!-- Modal Dialog (Create Folder / New File / Rename / Delete) -->
     <div

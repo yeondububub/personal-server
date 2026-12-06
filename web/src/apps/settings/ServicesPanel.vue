@@ -3,9 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { FileText, Play, RefreshCw, RotateCw, Search, Server, Square, X } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
+import { useConfirmStore } from '../../stores/confirm'
 import type { SystemdListResult, SystemdUnit } from '../../types/api'
 
 const authStore = useAuthStore()
+const confirmStore = useConfirmStore()
 const isPrivate = computed(() => authStore.accessTier === 'private')
 
 const loading = ref(false)
@@ -44,8 +46,24 @@ async function refresh(): Promise<void> {
 
 async function handleAction(u: SystemdUnit, action: 'start' | 'stop' | 'restart'): Promise<void> {
   if (busyUnit.value || !isPrivate.value) return
-  if (action === 'stop' && !window.confirm(`${u.unit} 서비스를 중지하시겠습니까?`)) return
-  if (action === 'restart' && u.protected && !window.confirm(`핵심 서비스(${u.unit})를 재시작하시겠습니까?`)) return
+  if (action === 'stop') {
+    const ok = await confirmStore.ask({
+      title: '서비스 중지',
+      message: `${u.unit} 서비스를 중지하시겠습니까?`,
+      confirmText: '중지',
+      danger: true,
+    })
+    if (!ok) return
+  }
+  if (action === 'restart' && u.protected) {
+    const ok = await confirmStore.ask({
+      title: '핵심 서비스 재시작',
+      message: `핵심 서비스(${u.unit})를 재시작하시겠습니까?`,
+      confirmText: '재시작',
+      danger: true,
+    })
+    if (!ok) return
+  }
   busyUnit.value = u.unit
   error.value = ''
   try {
