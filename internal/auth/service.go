@@ -34,6 +34,7 @@ const (
 type User struct {
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
+	Role     string `json:"role"`
 }
 
 type SessionInfo struct {
@@ -97,7 +98,7 @@ func (s *Service) ensureInitialAdmin(username, password string) error {
 		return err
 	}
 	_, err = s.db.Exec(
-		`INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)`,
+		`INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, 'admin', ?)`,
 		username,
 		hash,
 		time.Now().Unix(),
@@ -245,15 +246,18 @@ func (s *Service) authenticateWithSession(r *http.Request) (User, string, error)
 	var sessionID string
 	var lastSeen int64
 	err = s.db.QueryRow(
-		`SELECT u.id, u.username, s.id, s.last_seen_at
+		`SELECT u.id, u.username, u.role, s.id, s.last_seen_at
 		 FROM sessions s
 		 JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ? AND s.expires_at > ?`,
 		tokenHash,
 		now,
-	).Scan(&u.ID, &u.Username, &sessionID, &lastSeen)
+	).Scan(&u.ID, &u.Username, &u.Role, &sessionID, &lastSeen)
 	if err != nil {
 		return User{}, "", errors.New("invalid or expired session")
+	}
+	if u.Role == "" {
+		u.Role = "admin"
 	}
 	if now-lastSeen >= 60 {
 		_, _ = s.db.Exec(`UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`, now, tokenHash)
@@ -276,6 +280,21 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), userContextKey, u)
 		ctx = context.WithValue(ctx, sessionIDContextKey, sessionID)
 		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Service) RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := UserFromContext(r.Context())
+		if !ok {
+			httputil.WriteError(w, http.StatusUnauthorized, "로그인이 필요합니다.")
+			return
+		}
+		if u.Role != "admin" {
+			httputil.WriteError(w, http.StatusForbidden, "관리자 권한이 필요합니다.")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -307,9 +326,12 @@ func (s *Service) HandleLogin(accessTier string) http.HandlerFunc {
 		var totpSecret string
 		var totpEnabledInt int
 		err := s.db.QueryRow(
-			`SELECT id, username, password_hash, totp_secret, totp_enabled FROM users WHERE username = ?`,
+			`SELECT id, username, role, password_hash, totp_secret, totp_enabled FROM users WHERE username = ?`,
 			trimmedUser,
-		).Scan(&user.ID, &user.Username, &pwHash, &totpSecret, &totpEnabledInt)
+		).Scan(&user.ID, &user.Username, &user.Role, &pwHash, &totpSecret, &totpEnabledInt)
+		if user.Role == "" {
+			user.Role = "admin"
+		}
 		if err != nil {
 			s.limiter.RecordFailure(r)
 			s.recordLoginHistory(trimmedUser, nil, r, accessTier, false, "계정 또는 비밀번호 불일치")

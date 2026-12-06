@@ -28,7 +28,15 @@ CREATE TABLE IF NOT EXISTS users (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	username TEXT NOT NULL UNIQUE,
 	password_hash TEXT NOT NULL,
+	role TEXT NOT NULL DEFAULT 'admin',
 	created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_mount_permissions (
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	root_id TEXT NOT NULL,
+	permission TEXT NOT NULL DEFAULT 'none',
+	PRIMARY KEY (user_id, root_id)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -151,6 +159,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)
 		column string
 		ddl    string
 	}{
+		{"users", "role", "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'"},
 		{"users", "totp_secret", "ALTER TABLE users ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''"},
 		{"users", "totp_enabled", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0"},
 		{"users", "totp_pending_secret", "ALTER TABLE users ADD COLUMN totp_pending_secret TEXT NOT NULL DEFAULT ''"},

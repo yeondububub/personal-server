@@ -24,6 +24,7 @@ import (
 	"personal-server/internal/settings"
 	"personal-server/internal/share"
 	"personal-server/internal/storage"
+	"personal-server/internal/sysadmin"
 	"personal-server/internal/terminal"
 	"personal-server/internal/wargame"
 )
@@ -44,6 +45,7 @@ type Dependencies struct {
 	Storage       *storage.Service
 	Notifications *notifications.Service
 	Logs          *logs.Service
+	SysAdmin      *sysadmin.Service
 	WebDist       fs.FS
 	Started  time.Time
 }
@@ -111,22 +113,32 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 			if deps.Logs != nil {
 				authed.Mount("/logs", deps.Logs.Routes())
 			}
+			authed.Mount("/users", deps.Auth.AdminUserRoutes())
+			if deps.SysAdmin != nil {
+				authed.Group(func(adminOnly chi.Router) {
+					adminOnly.Use(deps.Auth.RequireAdmin)
+					adminOnly.Mount("/sysadmin", deps.SysAdmin.Routes(accessTier))
+				})
+			}
 			authed.Get("/system/summary", handleSystemSummary(deps, accessTier))
 			authed.Get("/system/info", handleSystemInfo(deps, accessTier))
 
 			if accessTier == "private" {
-				if deps.Mounts != nil {
-					authed.Mount("/mounts", deps.Mounts.Routes())
-				}
-				if deps.Wargame != nil {
-					authed.Mount("/wargames", deps.Wargame.Routes())
-				}
-				if deps.Terminal != nil {
-					authed.Mount("/terminal", deps.Terminal.Routes())
-				}
-				if deps.Docker != nil {
-					authed.Mount("/docker", deps.Docker.Routes())
-				}
+				authed.Group(func(privAdmin chi.Router) {
+					privAdmin.Use(deps.Auth.RequireAdmin)
+					if deps.Mounts != nil {
+						privAdmin.Mount("/mounts", deps.Mounts.Routes())
+					}
+					if deps.Wargame != nil {
+						privAdmin.Mount("/wargames", deps.Wargame.Routes())
+					}
+					if deps.Terminal != nil {
+						privAdmin.Mount("/terminal", deps.Terminal.Routes())
+					}
+					if deps.Docker != nil {
+						privAdmin.Mount("/docker", deps.Docker.Routes())
+					}
+				})
 				authed.Get("/private/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 					httputil.WriteJSON(w, http.StatusOK, map[string]any{
 						"mountsEnabled":   true,

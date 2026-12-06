@@ -15,10 +15,12 @@ import {
   RotateCcw,
   Save,
   Server,
+  Shield,
   ShieldCheck,
   ShieldOff,
   Trash2,
   Upload,
+  Users,
 } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
@@ -33,8 +35,23 @@ import type {
 } from '../../types/api'
 import { formatBytes, formatDuration } from '../../utils/format'
 import DsmWallpaper from '../../components/desktop/DsmWallpaper.vue'
+import FirewallPanel from './FirewallPanel.vue'
+import NetworkPanel from './NetworkPanel.vue'
+import ServicesPanel from './ServicesPanel.vue'
+import UsersPanel from './UsersPanel.vue'
 
-type SettingsSection = 'info' | 'branding' | 'wallpaper' | 'clock' | 'sessions' | 'history' | 'totp'
+type SettingsSection =
+  | 'info'
+  | 'services'
+  | 'network'
+  | 'firewall'
+  | 'users'
+  | 'branding'
+  | 'wallpaper'
+  | 'clock'
+  | 'sessions'
+  | 'history'
+  | 'totp'
 
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
@@ -434,6 +451,66 @@ watch(
           <Info class="h-4 w-4 shrink-0" />
           <span class="truncate">정보 센터</span>
         </button>
+
+        <button
+          v-if="authStore.isAdmin"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'services'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'services'"
+        >
+          <Server class="h-4 w-4 shrink-0" />
+          <span class="truncate">시스템 서비스</span>
+        </button>
+
+        <button
+          v-if="authStore.isAdmin"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'network'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'network'"
+        >
+          <Network class="h-4 w-4 shrink-0" />
+          <span class="truncate">네트워크</span>
+        </button>
+
+        <button
+          v-if="authStore.isAdmin"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'firewall'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'firewall'"
+        >
+          <Shield class="h-4 w-4 shrink-0" />
+          <span class="truncate">방화벽 (UFW)</span>
+        </button>
+
+        <button
+          v-if="authStore.isAdmin"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          :class="
+            activeSection === 'users'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'users'"
+        >
+          <Users class="h-4 w-4 shrink-0" />
+          <span class="truncate">사용자 및 권한</span>
+        </button>
       </nav>
 
       <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">개인화 및 표시</div>
@@ -542,7 +619,12 @@ watch(
         <span>{{ statusMessage }}</span>
       </div>
 
-      <div v-if="activeSection === 'info'" class="space-y-4">
+      <ServicesPanel v-if="activeSection === 'services'" />
+      <NetworkPanel v-else-if="activeSection === 'network'" />
+      <FirewallPanel v-else-if="activeSection === 'firewall'" />
+      <UsersPanel v-else-if="activeSection === 'users'" />
+
+      <div v-else-if="activeSection === 'info'" class="space-y-4">
         <section class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs">
           <div class="flex items-center justify-between border-b border-dashed border-[#dce2ea] pb-2.5">
             <div class="flex items-center gap-2">

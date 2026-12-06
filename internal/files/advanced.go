@@ -103,6 +103,9 @@ func (h *Handler) handleSearch(accessTier string) http.HandlerFunc {
 		q := r.URL.Query()
 		rootID := q.Get("root")
 		basePath := q.Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 		keyword := strings.ToLower(strings.TrimSpace(q.Get("q")))
 		kindFilter := strings.ToLower(strings.TrimSpace(q.Get("kind")))
 		recursive := q.Get("recursive") != "false"
@@ -247,6 +250,9 @@ func (h *Handler) handleCopy(accessTier string) http.HandlerFunc {
 			httputil.WriteError(w, http.StatusBadRequest, "루트 디렉토리는 복사할 수 없습니다.")
 			return
 		}
+		if !h.requireRead(w, r, req.FromRootID) || !h.requireWrite(w, r, req.ToRootID) {
+			return
+		}
 		if err := h.jail.CheckWritable(req.ToRootID, accessTier); err != nil {
 			writeJailError(w, err)
 			return
@@ -343,6 +349,9 @@ func (h *Handler) handleExtract(accessTier string) http.HandlerFunc {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.RootID) {
 			return
 		}
 		if err := h.jail.CheckWritable(req.RootID, accessTier); err != nil {
@@ -464,6 +473,9 @@ func (h *Handler) handleStat(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 
 		targetReal, cleanRel, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -534,6 +546,9 @@ func (h *Handler) handleRecycleRestore(accessTier string) http.HandlerFunc {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.RootID) {
 			return
 		}
 		if err := h.jail.CheckWritable(req.RootID, accessTier); err != nil {
@@ -617,6 +632,9 @@ func (h *Handler) handleRecycleEmpty(accessTier string) http.HandlerFunc {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.RootID) {
 			return
 		}
 		if err := h.jail.CheckWritable(req.RootID, accessTier); err != nil {

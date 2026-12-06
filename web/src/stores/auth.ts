@@ -13,6 +13,9 @@ export const useAuthStore = defineStore('auth', () => {
   const username = computed(() =>
     state.value.kind === 'authenticated' ? state.value.user.username : '',
   )
+  const isAdmin = computed(() =>
+    state.value.kind === 'authenticated' ? state.value.user.role === 'admin' : false,
+  )
 
   async function refreshSession(): Promise<void> {
     try {
@@ -46,6 +49,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     accessTier,
     username,
+    isAdmin,
     refreshSession,
     login,
     logout,

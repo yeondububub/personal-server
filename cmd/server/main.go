@@ -27,6 +27,7 @@ import (
 	"personal-server/internal/settings"
 	"personal-server/internal/share"
 	"personal-server/internal/storage"
+	"personal-server/internal/sysadmin"
 	"personal-server/internal/terminal"
 	"personal-server/internal/wargame"
 )
@@ -82,7 +83,16 @@ func main() {
 	storageSvc := storage.NewService()
 	notifSvc := notifications.NewService(conn, monitorSvc)
 	logsSvc := logs.NewService(conn)
+	sysAdminSvc := sysadmin.NewService()
+	sysAdminSvc.SetAuditLogger(logsSvc.RecordFromRequest)
 	filesHandler.SetAuditLogger(logsSvc.RecordFromRequest)
+	filesHandler.SetPermissionChecker(func(r *http.Request, rootID string) (bool, bool) {
+		u, ok := auth.UserFromContext(r.Context())
+		if !ok {
+			return false, false
+		}
+		return authSvc.CheckMountPermission(u.ID, u.Role, rootID)
+	})
 
 	webFS, err := personalserver.WebDistFS()
 	if err != nil {
@@ -111,6 +121,7 @@ func main() {
 		Storage:       storageSvc,
 		Notifications: notifSvc,
 		Logs:          logsSvc,
+		SysAdmin:      sysAdminSvc,
 		WebDist:       webFS,
 		Started:  started,
 	}

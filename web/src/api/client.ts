@@ -23,20 +23,25 @@ import {
   parseFileList,
   parseFileSearchResult,
   parseFileStatInfo,
+  parseFirewallStatus,
   parseHlsStartResult,
   parseHostBrowse,
+  parseManagedUsers,
   parseMediaInfo,
   parseMonitorSnapshot,
   parseMountRoots,
   parseMountsList,
+  parseNetworkStatus,
   parseNotificationsResult,
   parsePublicShare,
+  parseServiceLogs,
   parseSharesList,
   parseSmartDetail,
   parseStorageOverview,
   parseSystemInfo,
   parseSystemLogsResult,
   parseSystemSummary,
+  parseSystemdList,
   parseTerminalTargets,
   parseTextDocument,
   parseUploadInit,
@@ -63,14 +68,19 @@ import {
   type FileListResult,
   type FileSearchResult,
   type FileStatInfo,
+  type FirewallStatus,
   type HlsStartResult,
   type HostBrowseResult,
+  type ManagedUser,
   type MediaInfo,
   type MonitorSnapshot,
   type MountInfo,
+  type MountPerm,
   type MountRoot,
+  type NetworkStatusResult,
   type NotificationsResult,
   type PublicShareState,
+  type ServiceLogsResult,
   type ShareItem,
   type SharesListResult,
   type SmartDetail,
@@ -78,6 +88,8 @@ import {
   type SystemInfo,
   type SystemLogsResult,
   type SystemSummary,
+  type SystemdListResult,
+  type UserRole,
   type TerminalTarget,
   type TerminalTargetKind,
   type TextDocument,
@@ -974,5 +986,122 @@ export const api = {
     await requestJSON(`/api/docker/networks/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     })
+  },
+
+  async listUsers(): Promise<readonly ManagedUser[]> {
+    const raw = await requestJSON('/api/users')
+    return parseManagedUsers(raw)
+  },
+
+  async createUser(params: {
+    readonly username: string
+    readonly password: string
+    readonly role: UserRole
+    readonly permissions?: Readonly<Record<string, MountPerm>>
+  }): Promise<void> {
+    await requestJSON('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async updateUser(
+    id: number,
+    params: { readonly role?: UserRole; readonly password?: string },
+  ): Promise<void> {
+    await requestJSON(`/api/users/${encodeURIComponent(String(id))}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async setUserPermissions(
+    id: number,
+    permissions: Readonly<Record<string, MountPerm>>,
+  ): Promise<void> {
+    await requestJSON(`/api/users/${encodeURIComponent(String(id))}/permissions`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ permissions }),
+    })
+  },
+
+  async deleteUser(id: number): Promise<void> {
+    await requestJSON(`/api/users/${encodeURIComponent(String(id))}`, {
+      method: 'DELETE',
+    })
+  },
+
+  async fetchNetworkStatus(): Promise<NetworkStatusResult> {
+    const raw = await requestJSON('/api/sysadmin/network')
+    return parseNetworkStatus(raw)
+  },
+
+  async fetchFirewallStatus(): Promise<FirewallStatus> {
+    const raw = await requestJSON('/api/sysadmin/firewall')
+    return parseFirewallStatus(raw)
+  },
+
+  async toggleFirewall(enable: boolean): Promise<FirewallStatus> {
+    const raw = await requestJSON('/api/sysadmin/firewall/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enable }),
+    })
+    return parseFirewallStatus(raw)
+  },
+
+  async addFirewallRule(params: {
+    readonly action: 'allow' | 'deny' | 'reject'
+    readonly port: string
+    readonly protocol: 'tcp' | 'udp' | 'any'
+    readonly from?: string
+    readonly comment?: string
+  }): Promise<FirewallStatus> {
+    const raw = await requestJSON('/api/sysadmin/firewall/rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+    return parseFirewallStatus(raw)
+  },
+
+  async deleteFirewallRule(ruleNumber: number): Promise<FirewallStatus> {
+    const raw = await requestJSON(`/api/sysadmin/firewall/rules/${encodeURIComponent(String(ruleNumber))}`, {
+      method: 'DELETE',
+    })
+    return parseFirewallStatus(raw)
+  },
+
+  async listSystemdServices(params?: {
+    readonly q?: string
+    readonly onlyActive?: boolean
+  }): Promise<SystemdListResult> {
+    const qs = new URLSearchParams()
+    if (params?.q) qs.set('q', params.q)
+    if (params?.onlyActive) qs.set('onlyActive', 'true')
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    const raw = await requestJSON(`/api/sysadmin/services${suffix}`)
+    return parseSystemdList(raw)
+  },
+
+  async controlSystemdService(
+    unit: string,
+    action: 'start' | 'stop' | 'restart' | 'reload',
+  ): Promise<void> {
+    await requestJSON(`/api/sysadmin/services/${encodeURIComponent(unit)}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    })
+  },
+
+  async fetchSystemdLogs(unit: string, lines = 120): Promise<ServiceLogsResult> {
+    const raw = await requestJSON(
+      `/api/sysadmin/services/${encodeURIComponent(unit)}/logs?lines=${encodeURIComponent(String(lines))}`,
+    )
+    return parseServiceLogs(raw)
   },
 }

@@ -16,9 +16,91 @@ export interface AppSettings {
   readonly updatedAt: number
 }
 
+export type UserRole = 'admin' | 'user'
+export type MountPerm = 'rw' | 'ro' | 'none'
+
 export interface UserInfo {
   readonly id: number
   readonly username: string
+  readonly role: UserRole
+}
+
+export interface ManagedUser {
+  readonly id: number
+  readonly username: string
+  readonly role: UserRole
+  readonly totpEnabled: boolean
+  readonly createdAt: number
+  readonly permissions: Readonly<Record<string, MountPerm>>
+}
+
+export interface NetworkInterfaceInfo {
+  readonly name: string
+  readonly mac: string
+  readonly mtu: number
+  readonly up: boolean
+  readonly running: boolean
+  readonly loopback: boolean
+  readonly ipv4: readonly string[]
+  readonly ipv6: readonly string[]
+  readonly bytesSent: number
+  readonly bytesRecv: number
+  readonly kind: string
+}
+
+export interface VPNStatus {
+  readonly name: string
+  readonly installed: boolean
+  readonly connected: boolean
+  readonly state: string
+  readonly ips: readonly string[]
+  readonly hostname: string
+  readonly peers: number
+  readonly detail: string
+}
+
+export interface NetworkStatusResult {
+  readonly hostname: string
+  readonly interfaces: readonly NetworkInterfaceInfo[]
+  readonly vpns: readonly VPNStatus[]
+}
+
+export interface FirewallRule {
+  readonly number: number
+  readonly to: string
+  readonly action: string
+  readonly from: string
+  readonly comment: string
+}
+
+export interface FirewallStatus {
+  readonly available: boolean
+  readonly active: boolean
+  readonly defaultIncoming: string
+  readonly defaultOutgoing: string
+  readonly rules: readonly FirewallRule[]
+  readonly reason: string
+}
+
+export interface SystemdUnit {
+  readonly unit: string
+  readonly load: string
+  readonly active: string
+  readonly sub: string
+  readonly description: string
+  readonly important: boolean
+  readonly protected: boolean
+}
+
+export interface SystemdListResult {
+  readonly available: boolean
+  readonly units: readonly SystemdUnit[]
+  readonly reason: string
+}
+
+export interface ServiceLogsResult {
+  readonly unit: string
+  readonly lines: readonly string[]
 }
 
 export type AuthStatus =
@@ -634,6 +716,7 @@ export function parseAuthStatus(payload: unknown): AuthStatus {
       user: {
         id: readNumber(payload.user, 'id'),
         username: readString(payload.user, 'username'),
+        role: readString(payload.user, 'role', 'admin') === 'user' ? 'user' : 'admin',
       },
     }
   }
@@ -1698,4 +1781,144 @@ export function parseDockerTextOutput(payload: unknown): string {
     if (typeof message === 'string') return message
   }
   return ''
+}
+
+function readStringArray(obj: Record<string, unknown>, key: string): string[] {
+  const raw = obj[key]
+  if (!Array.isArray(raw)) return []
+  return raw.filter((v): v is string => typeof v === 'string')
+}
+
+export function parseManagedUsers(payload: unknown): readonly ManagedUser[] {
+  const listRaw = extractListArray(payload, 'users')
+  const out: ManagedUser[] = []
+  for (const item of listRaw) {
+    if (!isRecord(item)) continue
+    const perms: Record<string, MountPerm> = {}
+    if (isRecord(item.permissions)) {
+      for (const [k, v] of Object.entries(item.permissions)) {
+        if (v === 'rw' || v === 'ro' || v === 'none') {
+          perms[k] = v
+        }
+      }
+    }
+    out.push({
+      id: readNumber(item, 'id'),
+      username: readString(item, 'username'),
+      role: readString(item, 'role', 'user') === 'admin' ? 'admin' : 'user',
+      totpEnabled: readBoolean(item, 'totpEnabled'),
+      createdAt: readNumber(item, 'createdAt'),
+      permissions: perms,
+    })
+  }
+  return out
+}
+
+export function parseNetworkStatus(payload: unknown): NetworkStatusResult {
+  if (!isRecord(payload)) {
+    return { hostname: '', interfaces: [], vpns: [] }
+  }
+  const ifaces: NetworkInterfaceInfo[] = []
+  if (Array.isArray(payload.interfaces)) {
+    for (const item of payload.interfaces) {
+      if (!isRecord(item)) continue
+      ifaces.push({
+        name: readString(item, 'name'),
+        mac: readString(item, 'mac'),
+        mtu: readNumber(item, 'mtu'),
+        up: readBoolean(item, 'up'),
+        running: readBoolean(item, 'running'),
+        loopback: readBoolean(item, 'loopback'),
+        ipv4: readStringArray(item, 'ipv4'),
+        ipv6: readStringArray(item, 'ipv6'),
+        bytesSent: readNumber(item, 'bytesSent'),
+        bytesRecv: readNumber(item, 'bytesRecv'),
+        kind: readString(item, 'kind', 'other'),
+      })
+    }
+  }
+  const vpns: VPNStatus[] = []
+  if (Array.isArray(payload.vpns)) {
+    for (const item of payload.vpns) {
+      if (!isRecord(item)) continue
+      vpns.push({
+        name: readString(item, 'name'),
+        installed: readBoolean(item, 'installed'),
+        connected: readBoolean(item, 'connected'),
+        state: readString(item, 'state'),
+        ips: readStringArray(item, 'ips'),
+        hostname: readString(item, 'hostname'),
+        peers: readNumber(item, 'peers'),
+        detail: readString(item, 'detail'),
+      })
+    }
+  }
+  return {
+    hostname: readString(payload, 'hostname'),
+    interfaces: ifaces,
+    vpns,
+  }
+}
+
+export function parseFirewallStatus(payload: unknown): FirewallStatus {
+  if (!isRecord(payload)) {
+    return { available: false, active: false, defaultIncoming: '', defaultOutgoing: '', rules: [], reason: '' }
+  }
+  const rules: FirewallRule[] = []
+  if (Array.isArray(payload.rules)) {
+    for (const item of payload.rules) {
+      if (!isRecord(item)) continue
+      rules.push({
+        number: readNumber(item, 'number'),
+        to: readString(item, 'to'),
+        action: readString(item, 'action'),
+        from: readString(item, 'from'),
+        comment: readString(item, 'comment'),
+      })
+    }
+  }
+  return {
+    available: readBoolean(payload, 'available'),
+    active: readBoolean(payload, 'active'),
+    defaultIncoming: readString(payload, 'defaultIncoming'),
+    defaultOutgoing: readString(payload, 'defaultOutgoing'),
+    rules,
+    reason: readString(payload, 'reason'),
+  }
+}
+
+export function parseSystemdList(payload: unknown): SystemdListResult {
+  if (!isRecord(payload)) {
+    return { available: false, units: [], reason: '' }
+  }
+  const units: SystemdUnit[] = []
+  if (Array.isArray(payload.units)) {
+    for (const item of payload.units) {
+      if (!isRecord(item)) continue
+      units.push({
+        unit: readString(item, 'unit'),
+        load: readString(item, 'load'),
+        active: readString(item, 'active'),
+        sub: readString(item, 'sub'),
+        description: readString(item, 'description'),
+        important: readBoolean(item, 'important'),
+        protected: readBoolean(item, 'protected'),
+      })
+    }
+  }
+  return {
+    available: readBoolean(payload, 'available'),
+    units,
+    reason: readString(payload, 'reason'),
+  }
+}
+
+export function parseServiceLogs(payload: unknown): ServiceLogsResult {
+  if (!isRecord(payload)) {
+    return { unit: '', lines: [] }
+  }
+  return {
+    unit: readString(payload, 'unit'),
+    lines: readStringArray(payload, 'lines'),
+  }
 }

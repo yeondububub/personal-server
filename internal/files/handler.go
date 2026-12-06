@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"personal-server/internal/config"
 	"personal-server/internal/httputil"
 )
 
@@ -40,11 +41,13 @@ type Entry struct {
 }
 
 type AuditFunc func(r *http.Request, category, action, target, detail string)
+type PermCheckerFunc func(r *http.Request, rootID string) (canRead bool, canWrite bool)
 
 type Handler struct {
 	jail          *Jail
 	tempUploadDir string
 	auditFn       AuditFunc
+	permChecker   PermCheckerFunc
 }
 
 func NewHandler(jail *Jail, tempUploadDir string) *Handler {
@@ -56,6 +59,35 @@ func NewHandler(jail *Jail, tempUploadDir string) *Handler {
 
 func (h *Handler) SetAuditLogger(fn AuditFunc) {
 	h.auditFn = fn
+}
+
+func (h *Handler) SetPermissionChecker(fn PermCheckerFunc) {
+	h.permChecker = fn
+}
+
+func (h *Handler) checkPerm(r *http.Request, rootID string) (canRead bool, canWrite bool) {
+	if h.permChecker == nil {
+		return true, true
+	}
+	return h.permChecker(r, rootID)
+}
+
+func (h *Handler) requireRead(w http.ResponseWriter, r *http.Request, rootID string) bool {
+	canRead, _ := h.checkPerm(r, rootID)
+	if !canRead {
+		httputil.WriteError(w, http.StatusForbidden, "이 공유 폴더에 접근할 권한이 없습니다.")
+		return false
+	}
+	return true
+}
+
+func (h *Handler) requireWrite(w http.ResponseWriter, r *http.Request, rootID string) bool {
+	canRead, canWrite := h.checkPerm(r, rootID)
+	if !canRead || !canWrite {
+		httputil.WriteError(w, http.StatusForbidden, "이 공유 폴더에 쓰기 권한이 없습니다.")
+		return false
+	}
+	return true
 }
 
 func (h *Handler) logAudit(r *http.Request, category, action, target, detail string) {
@@ -133,9 +165,21 @@ func writeJailError(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) handleRoots(accessTier string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		allRoots := h.jail.RootsForTier(accessTier)
+		filtered := make([]config.MountRoot, 0, len(allRoots))
+		for _, root := range allRoots {
+			canRead, canWrite := h.checkPerm(r, root.ID)
+			if !canRead {
+				continue
+			}
+			if !canWrite {
+				root.ReadOnly = true
+			}
+			filtered = append(filtered, root)
+		}
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{
-			"roots": h.jail.RootsForTier(accessTier),
+			"roots": filtered,
 		})
 	}
 }
@@ -144,6 +188,10 @@ func (h *Handler) handleList(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
+		_, canWrite := h.checkPerm(r, rootID)
 
 		dirReal, cleanRel, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -210,7 +258,7 @@ func (h *Handler) handleList(accessTier string) http.HandlerFunc {
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{
 			"rootId":   rootID,
 			"relPath":  cleanRel,
-			"readOnly": rootCfg.ReadOnly,
+			"readOnly": rootCfg.ReadOnly || !canWrite,
 			"entries":  items,
 		})
 	}
@@ -224,6 +272,9 @@ func (h *Handler) handleMkdir(accessTier string) http.HandlerFunc {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.RootID) {
 			return
 		}
 		target, cleanRel, err := h.jail.ResolveCreateTargetForTier(req.RootID, req.RelPath, accessTier)
@@ -257,6 +308,9 @@ func (h *Handler) handleRename(accessTier string) http.HandlerFunc {
 		}
 		if strings.TrimSpace(req.FromRel) == "" {
 			httputil.WriteError(w, http.StatusBadRequest, "루트 디렉토리는 이름을 변경할 수 없습니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.RootID) {
 			return
 		}
 		if err := h.jail.CheckWritable(req.RootID, accessTier); err != nil {
@@ -300,6 +354,9 @@ func (h *Handler) handleMove(accessTier string) http.HandlerFunc {
 		}
 		if strings.TrimSpace(req.FromRel) == "" {
 			httputil.WriteError(w, http.StatusBadRequest, "루트 디렉토리는 이동할 수 없습니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.FromRootID) || !h.requireWrite(w, r, req.ToRootID) {
 			return
 		}
 		if err := h.jail.CheckWritable(req.FromRootID, accessTier); err != nil {
@@ -456,6 +513,9 @@ func (h *Handler) handleDelete(accessTier string) http.HandlerFunc {
 			httputil.WriteError(w, http.StatusForbidden, "루트 디렉토리는 삭제할 수 없습니다.")
 			return
 		}
+		if !h.requireWrite(w, r, req.RootID) {
+			return
+		}
 		if err := h.jail.CheckWritable(req.RootID, accessTier); err != nil {
 			writeJailError(w, err)
 			return
@@ -506,6 +566,10 @@ func (h *Handler) handleReadText(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
+		_, canWrite := h.checkPerm(r, rootID)
 
 		fileReal, cleanRel, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -548,7 +612,7 @@ func (h *Handler) handleReadText(accessTier string) http.HandlerFunc {
 			"content":  string(raw),
 			"size":     st.Size(),
 			"modTime":  st.ModTime().Unix(),
-			"readOnly": rootCfg.ReadOnly,
+			"readOnly": rootCfg.ReadOnly || !canWrite,
 		})
 	}
 }
@@ -563,6 +627,9 @@ func (h *Handler) handleWriteText(accessTier string) http.HandlerFunc {
 		r.Body = http.MaxBytesReader(w, r.Body, maxEditableSize+65536)
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청이거나 파일 크기가 너무 큽니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.RootID) {
 			return
 		}
 		targetReal, cleanRel, err := h.jail.ResolveCreateTargetForTier(req.RootID, req.RelPath, accessTier)
@@ -661,6 +728,9 @@ func (h *Handler) handleDownload(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 
 		targetReal, cleanRel, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -707,6 +777,9 @@ func (h *Handler) handleDownloadBatchZip(accessTier string) http.HandlerFunc {
 		}
 		if len(req.RelPaths) == 0 {
 			httputil.WriteError(w, http.StatusBadRequest, "다운로드할 항목을 선택하세요.")
+			return
+		}
+		if !h.requireRead(w, r, req.RootID) {
 			return
 		}
 		if len(req.RelPaths) > 200 {
@@ -829,6 +902,9 @@ func (h *Handler) handleRaw(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 
 		targetReal, _, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -903,6 +979,9 @@ func (h *Handler) handleMultipartUpload(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		dirRel := r.URL.Query().Get("path")
+		if !h.requireWrite(w, r, rootID) {
+			return
+		}
 
 		if err := h.jail.CheckWritable(rootID, accessTier); err != nil {
 			writeJailError(w, err)
@@ -1005,6 +1084,9 @@ func (h *Handler) handleUploadInit(accessTier string) http.HandlerFunc {
 		base := filepath.Base(strings.TrimSpace(req.FileName))
 		if base == "" || base == "." || base == ".." || req.TotalSize < 0 {
 			httputil.WriteError(w, http.StatusBadRequest, "유효하지 않은 파일 이름 또는 크기입니다.")
+			return
+		}
+		if !h.requireWrite(w, r, req.RootID) {
 			return
 		}
 		joinedRel := base
@@ -1142,6 +1224,9 @@ func (h *Handler) handleUploadComplete(accessTier string) http.HandlerFunc {
 			return
 		}
 
+		if !h.requireWrite(w, r, meta.RootID) {
+			return
+		}
 		dstReal, cleanRel, err := h.jail.ResolveCreateTargetForTier(meta.RootID, meta.TargetRel, accessTier)
 		if err != nil {
 			_ = os.Remove(partPath)
