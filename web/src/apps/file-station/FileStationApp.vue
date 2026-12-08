@@ -27,6 +27,7 @@ import {
   ArrowUpDown,
   ClipboardPaste,
   Copy,
+  FolderInput,
   FolderOpen,
   Info,
   Link2,
@@ -157,6 +158,32 @@ const convertTarget = ref<{
 } | null>(null)
 const convertReplaceOriginal = ref(false)
 const convertSubmitting = ref(false)
+
+// Move Destination modal
+const moveModalOpen = ref(false)
+const moveItems = ref<readonly FileEntry[]>([])
+const moveSourceRootId = ref('')
+const moveDestRootId = ref('')
+const moveDestRelPath = ref('')
+const moveDestFolders = ref<readonly FileEntry[]>([])
+const moveDestLoading = ref(false)
+const moveSubmitting = ref(false)
+const moveError = ref('')
+
+const writableRoots = computed(() => roots.value.filter((r) => !r.readOnly))
+
+const moveDestBreadcrumbs = computed(() => {
+  if (!moveDestRelPath.value) return []
+  const parts = moveDestRelPath.value.split('/').filter(Boolean)
+  return parts.map((name, idx) => ({
+    name,
+    relPath: parts.slice(0, idx + 1).join('/'),
+  }))
+})
+
+const moveDestRootName = computed(
+  () => roots.value.find((r) => r.id === moveDestRootId.value)?.name ?? moveDestRootId.value,
+)
 
 const isInRecycleBin = computed(
   () => currentRelPath.value === '#recycle' || currentRelPath.value.startsWith('#recycle/'),
@@ -465,6 +492,110 @@ async function submitVideoConvert(): Promise<void> {
     errorMessage.value = err instanceof Error ? err.message : '영상 변환을 시작하지 못했습니다.'
   } finally {
     convertSubmitting.value = false
+  }
+}
+
+async function loadMoveDestFolders(rootId: string, relPath: string): Promise<void> {
+  moveDestRootId.value = rootId
+  moveDestRelPath.value = relPath
+  moveDestLoading.value = true
+  moveError.value = ''
+  try {
+    const res = await api.listFiles({ rootId, relPath })
+    const movingDirSet = new Set(
+      moveItems.value
+        .filter((item) => item.isDir)
+        .map((item) => `${moveSourceRootId.value}:${item.relPath}`),
+    )
+    moveDestFolders.value = res.entries.filter(
+      (e) => e.isDir && e.name !== '#recycle' && !movingDirSet.has(`${rootId}:${e.relPath}`),
+    )
+  } catch (err) {
+    moveDestFolders.value = []
+    moveError.value = err instanceof Error ? err.message : '폴더 목록을 불러오지 못했습니다.'
+  } finally {
+    moveDestLoading.value = false
+  }
+}
+
+function openMoveModal(): void {
+  closePopups()
+  if (!currentRootId.value || currentReadOnly.value || selectedEntries.value.length === 0) return
+  const targets = selectedEntries.value.slice()
+  moveItems.value = targets
+  moveSourceRootId.value = currentRootId.value
+  moveError.value = ''
+  moveModalOpen.value = true
+  const initialRoot =
+    writableRoots.value.find((r) => r.id === currentRootId.value)?.id ??
+    writableRoots.value[0]?.id ??
+    currentRootId.value
+  const initialPath = initialRoot === currentRootId.value ? currentRelPath.value : ''
+  void loadMoveDestFolders(initialRoot, initialPath)
+}
+
+function goUpMoveDest(): void {
+  if (!moveDestRelPath.value) return
+  const idx = moveDestRelPath.value.lastIndexOf('/')
+  const parent = idx > 0 ? moveDestRelPath.value.slice(0, idx) : ''
+  void loadMoveDestFolders(moveDestRootId.value, parent)
+}
+
+async function submitMoveModal(): Promise<void> {
+  if (moveSubmitting.value || moveItems.value.length === 0 || !moveDestRootId.value) return
+  const fromRootId = moveSourceRootId.value
+  const toRootId = moveDestRootId.value
+  const toDirRel = moveDestRelPath.value
+
+  const itemsToMove = moveItems.value.filter((item) => {
+    if (fromRootId !== toRootId) return true
+    const idx = item.relPath.lastIndexOf('/')
+    const itemParent = idx > 0 ? item.relPath.slice(0, idx) : ''
+    return itemParent !== toDirRel
+  })
+  if (itemsToMove.length === 0) {
+    moveError.value = '선택한 항목이 이미 해당 폴더에 있습니다. 다른 대상 폴더를 선택하세요.'
+    return
+  }
+
+  moveSubmitting.value = true
+  moveError.value = ''
+  const title =
+    itemsToMove.length === 1
+      ? `이동 (${itemsToMove[0]?.name ?? ''})`
+      : `${itemsToMove.length}개 항목 이동`
+  const taskId = tasksStore.startTask({
+    kind: 'move',
+    title,
+    detail: `→ ${moveDestRootName.value}${toDirRel ? '/' + toDirRel : ''}`,
+    progress: 0,
+  })
+
+  try {
+    for (let i = 0; i < itemsToMove.length; i += 1) {
+      const item = itemsToMove[i]
+      if (!item) continue
+      await api.moveEntry({
+        fromRootId,
+        fromRel: item.relPath,
+        toRootId,
+        toDirRel,
+      })
+      tasksStore.updateTask(taskId, {
+        progress: Math.round(((i + 1) / itemsToMove.length) * 100),
+      })
+    }
+    tasksStore.finishTask(taskId, `${itemsToMove.length}개 이동 완료`)
+    selectedPaths.value = []
+    moveModalOpen.value = false
+    const changed = fromRootId === toRootId ? [fromRootId] : [fromRootId, toRootId]
+    emitDsmFilesChanged(changed)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '항목 이동에 실패했습니다.'
+    moveError.value = msg
+    tasksStore.failTask(taskId, msg)
+  } finally {
+    moveSubmitting.value = false
   }
 }
 
@@ -780,7 +911,14 @@ function handleKeydown(ev: KeyboardEvent): void {
     return
   }
   if (desktopStore.activeWindowId !== props.windowId) return
-  if (dialog.value.kind !== 'none' || propModalOpen.value || shareTarget.value !== null || confirmStore.current !== null) {
+  if (
+    dialog.value.kind !== 'none' ||
+    propModalOpen.value ||
+    moveModalOpen.value ||
+    convertTarget.value !== null ||
+    shareTarget.value !== null ||
+    confirmStore.current !== null
+  ) {
     return
   }
   if (ev.target instanceof HTMLElement) {
@@ -1807,6 +1945,15 @@ function iconBadgeClass(kind: FileKind): string {
                 <ClipboardPaste class="h-3.5 w-3.5 text-[#0086e5]" />
                 <span>여기에 붙여넣기</span>
               </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6] disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="selectedEntries.length === 0 || currentReadOnly"
+                @click="openMoveModal"
+              >
+                <FolderInput class="h-3.5 w-3.5 text-[#0086e5]" />
+                <span>{{ selectedEntries.length > 1 ? `이동 (${selectedEntries.length})...` : '이동...' }}</span>
+              </button>
               <div class="my-1 border-t border-[#eef2f6]" />
               <button
                 v-if="isInRecycleBin && selectedEntries.length > 0 && !currentReadOnly"
@@ -2247,6 +2394,16 @@ function iconBadgeClass(kind: FileKind): string {
           <span>여기에 붙여넣기</span>
         </button>
 
+        <button
+          v-if="selectedEntries.length > 0 && !currentReadOnly"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="openMoveModal"
+        >
+          <FolderInput class="h-3.5 w-3.5 text-[#0086e5]" />
+          <span>{{ selectedEntries.length > 1 ? `이동 (${selectedEntries.length})...` : '이동...' }}</span>
+        </button>
+
         <div class="my-1 border-t border-[#eef2f6]" />
 
         <button
@@ -2510,6 +2667,133 @@ function iconBadgeClass(kind: FileKind): string {
 
         <div class="flex justify-end border-t border-[#e5e9ef] bg-white px-4 py-2.5">
           <button type="button" class="dsm-btn !rounded-full !px-5" @click="propModalOpen = false">확인</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Move Destination Modal -->
+    <div
+      v-if="moveModalOpen"
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
+      @click.self="moveModalOpen = false"
+    >
+      <div class="flex max-h-[85%] w-full max-w-lg flex-col overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
+        <div class="flex shrink-0 items-center justify-between border-b border-[#e5e9ef] bg-white px-4 py-3 text-[13px] font-semibold text-[#2b3643]">
+          <div class="flex items-center gap-2">
+            <FolderInput class="h-4 w-4 text-[#0086e5]" />
+            <span>
+              {{ moveItems.length > 1 ? `${moveItems.length}개 항목 이동` : `'${moveItems[0]?.name ?? ''}' 이동` }}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] hover:bg-[#eef2f6]"
+            @click="moveModalOpen = false"
+          >
+            <X class="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div class="flex min-h-0 flex-1 flex-col gap-3 p-4 text-[12px]">
+          <div v-if="moveError" class="rounded-[4px] border border-[#fecdd3] bg-[#fff1f2] px-3 py-2 text-[#be123c]">
+            {{ moveError }}
+          </div>
+
+          <!-- Writable Shared Folder Selector -->
+          <div>
+            <div class="mb-1 text-[11px] font-semibold text-[#5a6776]">공유 폴더</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="r in writableRoots"
+                :key="r.id"
+                type="button"
+                class="cursor-pointer rounded-[4px] border px-2.5 py-1 text-[11.5px] transition-colors"
+                :class="
+                  moveDestRootId === r.id
+                    ? 'border-[#0086e5] bg-[#e7f3ff] font-semibold text-[#005fa8]'
+                    : 'border-[#dce2ea] bg-[#f8fafc] text-[#333f4d] hover:bg-[#eef2f6]'
+                "
+                @click="loadMoveDestFolders(r.id, '')"
+              >
+                {{ r.name }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Destination Path Breadcrumb -->
+          <div class="flex items-center gap-1 overflow-x-auto rounded-[4px] border border-[#dce2ea] bg-[#f8fafc] px-2.5 py-1.5 text-[11.5px]">
+            <button
+              type="button"
+              class="shrink-0 cursor-pointer font-medium text-[#0070e0] hover:underline"
+              @click="loadMoveDestFolders(moveDestRootId, '')"
+            >
+              {{ moveDestRootName }}
+            </button>
+            <template v-for="crumb in moveDestBreadcrumbs" :key="crumb.relPath">
+              <ChevronRight class="h-3 w-3 shrink-0 text-[#94a3b8]" />
+              <button
+                type="button"
+                class="shrink-0 cursor-pointer text-[#333f4d] hover:text-[#0070e0] hover:underline"
+                @click="loadMoveDestFolders(moveDestRootId, crumb.relPath)"
+              >
+                {{ crumb.name }}
+              </button>
+            </template>
+          </div>
+
+          <!-- Subfolder Browser -->
+          <div class="min-h-[180px] flex-1 overflow-y-auto rounded-[4px] border border-[#dce2ea] bg-white">
+            <button
+              v-if="moveDestRelPath"
+              type="button"
+              class="flex w-full cursor-pointer items-center gap-2 border-b border-[#f1f5f9] px-3 py-2 text-left text-[#5a6776] hover:bg-[#f4f7fa]"
+              @click="goUpMoveDest"
+            >
+              <ChevronLeft class="h-3.5 w-3.5" />
+              <span>상위 폴더로 (..)</span>
+            </button>
+
+            <div v-if="moveDestLoading" class="py-10 text-center text-[#7f8c9a]">
+              폴더 목록을 불러오는 중...
+            </div>
+            <div v-else-if="moveDestFolders.length === 0" class="py-10 text-center text-[#7f8c9a]">
+              하위 폴더가 없습니다. 이 위치로 이동할 수 있습니다.
+            </div>
+            <div v-else class="divide-y divide-[#f1f5f9]">
+              <button
+                v-for="folder in moveDestFolders"
+                :key="folder.relPath"
+                type="button"
+                class="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#e7f3ff]"
+                @click="loadMoveDestFolders(moveDestRootId, folder.relPath)"
+              >
+                <span class="flex min-w-0 items-center gap-2">
+                  <Folder class="h-4 w-4 shrink-0 text-[#f5a623]" />
+                  <span class="truncate text-[#1f2937]">{{ folder.name }}</span>
+                </span>
+                <ChevronRight class="h-3.5 w-3.5 shrink-0 text-[#94a3b8]" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex shrink-0 items-center justify-between gap-2 border-t border-[#e5e9ef] bg-white px-4 py-2.5">
+          <span class="truncate text-[11px] text-[#5a6776]">
+            대상: {{ moveDestRootName }}{{ moveDestRelPath ? '/' + moveDestRelPath : '' }}
+          </span>
+          <div class="flex shrink-0 items-center gap-2">
+            <button type="button" class="dsm-btn !rounded-full !px-4" @click="moveModalOpen = false">
+              취소
+            </button>
+            <button
+              type="button"
+              class="dsm-btn dsm-btn-primary !rounded-full !px-5"
+              :disabled="moveSubmitting || moveDestLoading || !moveDestRootId"
+              @click="submitMoveModal"
+            >
+              {{ moveSubmitting ? '이동 중...' : '여기로 이동' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
