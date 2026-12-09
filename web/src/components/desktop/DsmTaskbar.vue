@@ -10,7 +10,6 @@ import {
   KeyRound,
   ListChecks,
   Loader2,
-  Lock,
   LogOut,
   MessageSquare,
   Search,
@@ -85,7 +84,9 @@ let notifTimer: ReturnType<typeof setInterval> | null = null
 
 const filteredApps = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  const base = DESKTOP_APPS.filter((a) => a.showOnDesktop)
+  const base = DESKTOP_APPS.filter(
+    (a) => a.showOnDesktop && (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
+  )
   if (!q) return base
   return base.filter(
     (app) =>
@@ -846,13 +847,6 @@ async function handlePasswordSave(): Promise<void> {
           >
             <div class="relative transition-transform duration-150 group-hover:scale-105">
               <DsmAppIcon :app-id="app.id" size="lg" />
-              <span
-                v-if="app.requiresPrivate && authStore.accessTier === 'public'"
-                class="absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-white/30 bg-[#1e293b] text-amber-300 shadow-sm"
-                title="Tailscale 내부망 전용"
-              >
-                <Lock class="h-2.5 w-2.5" />
-              </span>
             </div>
             <div class="min-w-0">
               <div class="break-keep text-[12px] leading-snug font-medium text-white">{{ app.title }}</div>

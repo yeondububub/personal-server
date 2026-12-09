@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Activity, HardDrive, Info, Lock, Minus, Plus, X } from 'lucide-vue-next'
+import { Activity, HardDrive, Info, Minus, Plus, X } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
@@ -94,6 +94,12 @@ onUnmounted(() => {
   if (snapshotTimer) clearInterval(snapshotTimer)
   if (toastTimer) clearTimeout(toastTimer)
 })
+
+const visibleDesktopApps = computed(() =>
+  DESKTOP_APPS.filter(
+    (a) => a.showOnDesktop && (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
+  ),
+)
 
 function handleLaunchApp(app: DesktopAppDefinition): void {
   if (app.requiresPrivate && authStore.accessTier === 'public') {
@@ -239,7 +245,7 @@ const txSparkline = computed<string>(() =>
         :class="snapshot && widgetOpen ? 'max-w-full md:max-w-[calc(100%-356px)]' : 'max-w-full'"
       >
         <button
-          v-for="app in DESKTOP_APPS.filter((a) => a.showOnDesktop)"
+          v-for="app in visibleDesktopApps"
           :key="app.id"
           type="button"
           class="group flex min-h-[106px] w-[96px] cursor-pointer flex-col items-center justify-start gap-1.5 rounded-[6px] border border-transparent px-1.5 pt-2 pb-2.5 transition-colors hover:border-white/20 hover:bg-white/14 active:bg-white/22"
@@ -247,13 +253,6 @@ const txSparkline = computed<string>(() =>
         >
           <div class="relative shrink-0 transition-transform duration-150 group-hover:scale-105">
             <DsmAppIcon :app-id="app.id" size="lg" />
-            <div
-              v-if="app.requiresPrivate && authStore.accessTier === 'public'"
-              class="absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-white/70 bg-[#1e293b] text-amber-300 shadow-sm"
-              title="Tailscale 내부망 전용"
-            >
-              <Lock class="h-2.5 w-2.5" />
-            </div>
           </div>
           <span class="dsm-icon-label w-full break-keep text-center text-[11.5px] leading-[1.35] font-medium text-white">
             {{ app.title }}

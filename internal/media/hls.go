@@ -1,12 +1,14 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -165,6 +167,10 @@ func sanitizeStartSec(startSec float64) float64 {
 }
 
 func BuildFFmpegHLSArgs(inputPath, outDir, vaapiDevice string, copyVideo bool, startSec float64) []string {
+	return buildFFmpegHLSArgsMode(inputPath, outDir, vaapiDevice, false, copyVideo, startSec)
+}
+
+func buildFFmpegHLSArgsMode(inputPath, outDir, vaapiDevice string, hybridVAAPI, copyVideo bool, startSec float64) []string {
 	segPattern := filepath.Join(outDir, "seg_%04d.ts")
 	playlistPath := filepath.Join(outDir, "index.m3u8")
 	cleanStart := sanitizeStartSec(startSec)
@@ -190,21 +196,44 @@ func BuildFFmpegHLSArgs(inputPath, outDir, vaapiDevice string, copyVideo bool, s
 		)
 	}
 
-	if vaapiDevice != "" {
+	if vaapiDevice != "" && !hybridVAAPI {
 		args := []string{
 			"-y",
 			"-hwaccel", "vaapi",
 			"-hwaccel_device", vaapiDevice,
-			"-hwaccel_output_format", "vaapi",
 		}
 		if cleanStart > 0 {
 			args = append(args, "-ss", fmt.Sprintf("%.3f", cleanStart))
 		}
 		return append(args,
 			"-i", inputPath,
-			"-vf", "format=nv12|vaapi,hwupload",
+			"-vf", "format=nv12,hwupload",
 			"-c:v", "h264_vaapi",
-			"-rc_mode", "CQP",
+			"-qp", "22",
+			"-c:a", "aac",
+			"-b:a", "192k",
+			"-ac", "2",
+			"-f", "hls",
+			"-hls_time", "4",
+			"-hls_list_size", "0",
+			"-hls_flags", "independent_segments",
+			"-hls_segment_filename", segPattern,
+			playlistPath,
+		)
+	}
+
+	if vaapiDevice != "" && hybridVAAPI {
+		args := []string{
+			"-y",
+			"-vaapi_device", vaapiDevice,
+		}
+		if cleanStart > 0 {
+			args = append(args, "-ss", fmt.Sprintf("%.3f", cleanStart))
+		}
+		return append(args,
+			"-i", inputPath,
+			"-vf", "format=nv12,hwupload",
+			"-c:v", "h264_vaapi",
 			"-qp", "22",
 			"-c:a", "aac",
 			"-b:a", "192k",
@@ -393,6 +422,9 @@ func (m *HLSManager) StartSession(inputPath string, startSec float64, copyVideo 
 
 	procCtx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(procCtx, "ffmpeg", BuildFFmpegHLSArgs(inputPath, dir, vaapiDevice, copyVideo, cleanStart)...)
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
+	log.Printf("[HLS] start session id=%s hwAccel=%s device=%q start=%.1fs file=%s", id, hwAccel, vaapiDevice, cleanStart, filepath.Base(inputPath))
 	if err := cmd.Start(); err != nil {
 		cancel()
 		_ = os.RemoveAll(dir)
@@ -416,12 +448,20 @@ func (m *HLSManager) StartSession(inputPath string, startSec float64, copyVideo 
 	m.mu.Unlock()
 
 	startedAt := time.Now()
-	go m.superviseSession(sess, procCtx, cmd, vaapiDevice != "" || copyVideo, startedAt)
+	go m.superviseSession(sess, procCtx, cmd, &stderrBuf, vaapiDevice, copyVideo, startedAt)
 
 	return id, hwAccel, cleanStart, nil
 }
 
-func (m *HLSManager) superviseSession(sess *hlsSession, procCtx context.Context, cmd *exec.Cmd, usedVAAPI bool, startedAt time.Time) {
+func trimLogTail(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) > 400 {
+		return s[len(s)-400:]
+	}
+	return s
+}
+
+func (m *HLSManager) superviseSession(sess *hlsSession, procCtx context.Context, cmd *exec.Cmd, stderrBuf *bytes.Buffer, vaapiDevice string, copyVideo bool, startedAt time.Time) {
 	defer close(sess.done)
 
 	waitErr := cmd.Wait()
@@ -439,8 +479,42 @@ func (m *HLSManager) superviseSession(sess *hlsSession, procCtx context.Context,
 		return
 	}
 
+	if vaapiDevice != "" || copyVideo {
+		log.Printf("[HLS] tier1 failed id=%s err=%v stderr=%s", sess.id, waitErr, trimLogTail(stderrBuf.String()))
+	}
+
 	playlistPath := filepath.Join(sess.dir, "index.m3u8")
-	if usedVAAPI && time.Since(startedAt) <= vaapiFallbackSpan && !playlistHasSegments(playlistPath) {
+	if (vaapiDevice != "" || copyVideo) && time.Since(startedAt) <= vaapiFallbackSpan && !playlistHasSegments(playlistPath) {
+		// Tier 2: Try hybrid VAAPI (CPU decode + GPU h264_vaapi encode) before software fallback.
+		if vaapiDevice != "" && !copyVideo {
+			hybridStarted := time.Now()
+			hybridCmd := exec.CommandContext(procCtx, "ffmpeg", buildFFmpegHLSArgsMode(sess.inputPath, sess.dir, vaapiDevice, true, false, sess.startSec)...)
+			var hybridStderr bytes.Buffer
+			hybridCmd.Stderr = &hybridStderr
+			if startErr := hybridCmd.Start(); startErr == nil {
+				sess.mu.Lock()
+				if sess.stopped {
+					sess.mu.Unlock()
+					_ = hybridCmd.Process.Kill()
+					_ = hybridCmd.Wait()
+					return
+				}
+				sess.cmd = hybridCmd
+				sess.hwAccel = "vaapi"
+				sess.mu.Unlock()
+
+				hybridErr := hybridCmd.Wait()
+				if hybridErr == nil || time.Since(hybridStarted) > vaapiFallbackSpan || playlistHasSegments(playlistPath) {
+					sess.mu.Lock()
+					sess.exitErr = hybridErr
+					sess.mu.Unlock()
+					return
+				}
+				log.Printf("[HLS] tier2 hybrid VAAPI failed id=%s err=%v stderr=%s", sess.id, hybridErr, trimLogTail(hybridStderr.String()))
+			}
+		}
+
+		log.Printf("[HLS] falling back to software libx264 id=%s", sess.id)
 		swCmd := exec.CommandContext(procCtx, "ffmpeg", BuildFFmpegHLSArgs(sess.inputPath, sess.dir, "", false, sess.startSec)...)
 		if startErr := swCmd.Start(); startErr == nil {
 			sess.mu.Lock()

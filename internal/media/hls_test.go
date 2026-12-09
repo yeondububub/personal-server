@@ -65,7 +65,7 @@ func TestBuildFFmpegHLSArgs(t *testing.T) {
 	}
 
 	vaapiArgs := BuildFFmpegHLSArgs("/media/movie.mkv", "/tmp/hls/abc", "/dev/dri/renderD128", false, 0)
-	for _, required := range []string{"-hwaccel", "vaapi", "/dev/dri/renderD128", "h264_vaapi", "-rc_mode", "CQP", "-qp", "format=nv12|vaapi,hwupload", "/tmp/hls/abc/index.m3u8"} {
+	for _, required := range []string{"-hwaccel", "vaapi", "/dev/dri/renderD128", "h264_vaapi", "-qp", "format=nv12,hwupload", "/tmp/hls/abc/index.m3u8"} {
 		if !slices.Contains(vaapiArgs, required) {
 			t.Errorf("VAAPI args missing %q: %v", required, vaapiArgs)
 		}

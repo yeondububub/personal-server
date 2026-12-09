@@ -95,10 +95,9 @@ func buildConvertFFmpegArgsMode(inputPath, outPath, vaapiDevice string, hybridVA
 		args = append(args,
 			"-hwaccel", "vaapi",
 			"-hwaccel_device", vaapiDevice,
-			"-hwaccel_output_format", "vaapi",
 			"-i", inputPath,
 			"-map", "0:v:0", "-map", "0:a:0?",
-			"-vf", "format=nv12|vaapi,hwupload",
+			"-vf", "format=nv12,hwupload",
 			"-c:v", "h264_vaapi",
 			"-qp", "23",
 		)
