@@ -129,12 +129,12 @@ onMounted(() => {
       </div>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+        class="dsm-btn"
         :disabled="loading"
         @click="refresh"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-        새로고침
+        <span>새로고침</span>
       </button>
     </div>
 
@@ -165,7 +165,7 @@ onMounted(() => {
 
     <template v-else-if="status">
       <!-- General Status Card -->
-      <div class="rounded-xl border border-slate-200 bg-white p-4">
+      <div class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3">
             <div
@@ -194,12 +194,7 @@ onMounted(() => {
 
           <button
             type="button"
-            class="rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition"
-            :class="
-              status.active
-                ? 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
-                : 'bg-[#0070e0] text-white hover:bg-[#005ec0]'
-            "
+            :class="status.active ? 'dsm-btn dsm-btn-danger' : 'dsm-btn dsm-btn-primary'"
             :disabled="busy || !isPrivate"
             @click="handleToggle(!status.active)"
           >
@@ -209,12 +204,12 @@ onMounted(() => {
       </div>
 
       <!-- Add Rule Form -->
-      <div class="rounded-xl border border-slate-200 bg-white p-4">
+      <form class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs" @submit.prevent="handleAddRule">
         <div class="mb-3 text-[13px] font-semibold text-slate-800">새 규칙 추가</div>
-        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-6">
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-6">
           <select
             v-model="newAction"
-            class="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[12px] text-slate-800"
+            class="dsm-select w-full"
             :disabled="!isPrivate || busy"
           >
             <option value="allow">허용 (ALLOW)</option>
@@ -225,12 +220,12 @@ onMounted(() => {
             v-model="newPort"
             type="text"
             placeholder="포트 (예: 8080)"
-            class="rounded-lg border border-slate-200 px-2.5 py-2 text-[12px] text-slate-800"
+            class="dsm-input w-full"
             :disabled="!isPrivate || busy"
           />
           <select
             v-model="newProtocol"
-            class="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[12px] text-slate-800"
+            class="dsm-select w-full"
             :disabled="!isPrivate || busy"
           >
             <option value="tcp">TCP</option>
@@ -241,17 +236,16 @@ onMounted(() => {
             v-model="newFrom"
             type="text"
             placeholder="출발지 IP/CIDR (비우면 전체)"
-            class="rounded-lg border border-slate-200 px-2.5 py-2 text-[12px] text-slate-800 sm:col-span-2"
+            class="dsm-input w-full sm:col-span-2"
             :disabled="!isPrivate || busy"
           />
           <button
-            type="button"
-            class="inline-flex items-center justify-center gap-1 rounded-lg bg-[#0070e0] px-3 py-2 text-[12px] font-semibold text-white hover:bg-[#005ec0] disabled:opacity-50"
+            type="submit"
+            class="dsm-btn dsm-btn-primary w-full"
             :disabled="!isPrivate || busy"
-            @click="handleAddRule"
           >
             <Plus class="h-3.5 w-3.5" />
-            추가
+            <span>추가</span>
           </button>
         </div>
         <div class="mt-2">
@@ -259,14 +253,14 @@ onMounted(() => {
             v-model="newComment"
             type="text"
             placeholder="규칙 메모 (선택 사항, 예: Nginx HTTP)"
-            class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] text-slate-800"
+            class="dsm-input w-full"
             :disabled="!isPrivate || busy"
           />
         </div>
-      </div>
+      </form>
 
       <!-- Rules Table -->
-      <div class="rounded-xl border border-slate-200 bg-white">
+      <div class="rounded-[5px] border border-[#e5e9ef] bg-white shadow-2xs">
         <div class="border-b border-slate-100 px-4 py-3 text-[13px] font-semibold text-slate-800">
           적용된 방화벽 규칙 ({{ status.rules.length }})
         </div>

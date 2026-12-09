@@ -107,12 +107,12 @@ onMounted(() => {
       </div>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+        class="dsm-btn"
         :disabled="loading"
         @click="refresh"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-        새로고침
+        <span>새로고침</span>
       </button>
     </div>
 
@@ -144,23 +144,23 @@ onMounted(() => {
     <template v-else-if="result">
       <!-- Filter bar -->
       <div class="flex flex-wrap items-center gap-2.5">
-        <div class="relative flex-1 min-w-[200px]">
-          <Search class="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+        <div class="relative min-w-[200px] flex-1">
+          <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             v-model="query"
             type="text"
             placeholder="서비스명 또는 설명 검색 (예: docker, ssh, nginx)..."
-            class="w-full rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-3 text-[12px] text-slate-800"
+            class="dsm-input w-full pr-3 pl-8"
             @keyup.enter="refresh"
           />
         </div>
         <label class="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-slate-600">
-          <input v-model="onlyActive" type="checkbox" class="rounded border-slate-300" @change="refresh" />
-          실행 중만 표시
+          <input v-model="onlyActive" type="checkbox" class="rounded border-slate-300 accent-[#0086e5]" @change="refresh" />
+          <span>실행 중만 표시</span>
         </label>
         <button
           type="button"
-          class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+          class="dsm-btn"
           @click="refresh"
         >
           검색
@@ -168,7 +168,7 @@ onMounted(() => {
       </div>
 
       <!-- Services Table -->
-      <div class="rounded-xl border border-slate-200 bg-white">
+      <div class="rounded-[5px] border border-[#e5e9ef] bg-white shadow-2xs">
         <div class="max-h-[420px] overflow-auto">
           <table class="w-full text-left text-[12px]">
             <thead class="sticky top-0 border-b border-slate-100 bg-slate-50 text-[11px] font-semibold text-slate-500">

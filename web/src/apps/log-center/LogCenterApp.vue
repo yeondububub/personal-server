@@ -2,9 +2,12 @@
 import { onMounted, ref, watch } from 'vue'
 import { FileText, RefreshCw, Search, TerminalSquare, Trash2 } from 'lucide-vue-next'
 import { api } from '../../api/client'
+import { useConfirmStore } from '../../stores/confirm'
 import type { AuditLogEntry, SystemLogsResult } from '../../types/api'
 
 type LogTab = 'audit' | 'system'
+
+const confirmStore = useConfirmStore()
 
 const activeTab = ref<LogTab>('audit')
 const category = ref('all')
@@ -51,7 +54,13 @@ async function loadCurrentTab(): Promise<void> {
 }
 
 async function handleClearAudit(): Promise<void> {
-  if (!window.confirm('감사 로그를 모두 삭제하시겠습니까?')) return
+  const ok = await confirmStore.ask({
+    title: '감사 로그 비우기',
+    message: '기록된 감사 로그를 모두 삭제하시겠습니까?',
+    confirmText: '전체 삭제',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await api.clearAuditLogs()
     auditLogs.value = []
@@ -114,6 +123,7 @@ watch([activeTab, category], () => {
           >
             <option value="all">전체 분류</option>
             <option value="files">파일 작업</option>
+            <option value="security">보안 / 방화벽</option>
             <option value="system">시스템</option>
           </select>
 

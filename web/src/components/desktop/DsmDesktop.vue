@@ -234,7 +234,10 @@ const txSparkline = computed<string>(() =>
 
     <main class="relative flex-1 overflow-hidden pt-[41px]">
       <!-- Synology DSM 7 Left-aligned Vertical-first Desktop Icon Grid -->
-      <div class="inline-grid h-full max-w-[calc(100%-356px)] grid-flow-col auto-cols-[102px] grid-rows-[repeat(auto-fill,114px)] content-start gap-x-1.5 gap-y-1 p-3.5">
+      <div
+        class="inline-grid h-full grid-flow-col auto-cols-[102px] grid-rows-[repeat(auto-fill,114px)] content-start gap-x-1.5 gap-y-1 p-3.5"
+        :class="snapshot && widgetOpen ? 'max-w-full md:max-w-[calc(100%-356px)]' : 'max-w-full'"
+      >
         <button
           v-for="app in DESKTOP_APPS.filter((a) => a.showOnDesktop)"
           :key="app.id"

@@ -907,7 +907,28 @@ let unsubscribeFilesChanged: (() => void) | null = null
 
 function handleKeydown(ev: KeyboardEvent): void {
   if (ev.key === 'Escape') {
-    closePopups()
+    if (contextMenu.value.open || openMenu.value !== 'none' || advSearchOpen.value) {
+      closePopups()
+      return
+    }
+    if (desktopStore.activeWindowId === props.windowId) {
+      if (dialog.value.kind !== 'none') {
+        dialog.value = { kind: 'none' }
+        return
+      }
+      if (propModalOpen.value) {
+        propModalOpen.value = false
+        return
+      }
+      if (moveModalOpen.value) {
+        moveModalOpen.value = false
+        return
+      }
+      if (convertTarget.value !== null) {
+        convertTarget.value = null
+        return
+      }
+    }
     return
   }
   if (desktopStore.activeWindowId !== props.windowId) return
@@ -1527,7 +1548,10 @@ function iconForKind(kind: FileKind) {
   }
 }
 
-function iconBadgeClass(kind: FileKind): string {
+function iconBadgeClass(kind: FileKind, fileName = ''): string {
+  if (kind === 'file' && fileName.toLowerCase().endsWith('.pdf')) {
+    return 'rounded-[3px] bg-[#dc2626] p-0.5 text-white'
+  }
   switch (kind) {
     case 'dir':
       return 'text-[#f5a623] fill-[#ffd266]'
@@ -1739,7 +1763,7 @@ function iconBadgeClass(kind: FileKind): string {
           <!-- Synology Advanced Search Popover -->
           <form
             v-if="advSearchOpen"
-            class="absolute top-[34px] right-0 z-50 w-72 space-y-3 rounded-[5px] border border-[#c6ced9] bg-white p-4 text-[12px] text-[#333f4d] shadow-[0_12px_32px_rgba(0,0,0,0.22)]"
+            class="absolute top-[34px] right-0 z-50 max-h-[calc(100vh-140px)] w-72 space-y-3 overflow-y-auto rounded-[5px] border border-[#c6ced9] bg-white p-4 text-[12px] text-[#333f4d] shadow-[0_12px_32px_rgba(0,0,0,0.22)]"
             @submit.prevent="runAdvancedSearch"
           >
             <div class="flex items-center justify-between border-b border-[#e5e9ef] pb-2">
@@ -2232,7 +2256,7 @@ function iconBadgeClass(kind: FileKind): string {
                   <component
                     :is="iconForKind(entry.kind)"
                     class="h-4.5 w-4.5 shrink-0"
-                    :class="iconBadgeClass(entry.kind)"
+                    :class="iconBadgeClass(entry.kind, entry.name)"
                   />
                   <span class="truncate" :title="entry.name">{{ entry.name }}</span>
                 </div>
@@ -2506,11 +2530,12 @@ function iconBadgeClass(kind: FileKind): string {
     </Teleport>
 
     <!-- Modal Dialog (Create Folder / New File / Rename / Delete) -->
-    <div
-      v-if="dialog.kind !== 'none'"
-      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
-      @click.self="dialog = { kind: 'none' }"
-    >
+    <Teleport to="body">
+      <div
+        v-if="dialog.kind !== 'none'"
+        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        @click.self="dialog = { kind: 'none' }"
+      >
       <form
         class="w-full max-w-sm overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl"
         @submit.prevent="submitDialog"
@@ -2572,15 +2597,17 @@ function iconBadgeClass(kind: FileKind): string {
           </button>
         </div>
       </form>
-    </div>
+      </div>
+    </Teleport>
 
     <!-- Properties Modal -->
-    <div
-      v-if="propModalOpen"
-      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
-      @click.self="propModalOpen = false"
-    >
-      <div class="w-full max-w-md overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
+    <Teleport to="body">
+      <div
+        v-if="propModalOpen"
+        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        @click.self="propModalOpen = false"
+      >
+        <div class="flex max-h-[calc(100vh-32px)] w-full max-w-md flex-col overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
         <div class="flex items-center justify-between border-b border-[#e5e9ef] bg-white px-4 py-3 text-[13px] font-semibold text-[#2b3643]">
           <span>속성</span>
           <button
@@ -2592,14 +2619,14 @@ function iconBadgeClass(kind: FileKind): string {
           </button>
         </div>
 
-        <div class="p-4">
+        <div class="min-h-0 flex-1 overflow-y-auto p-4">
           <div v-if="propLoading" class="py-8 text-center text-[#7f8c9a]">속성 정보를 계산하는 중...</div>
           <div v-else-if="propInfo" class="space-y-2.5 text-[12px]">
             <div class="flex items-center gap-2.5 border-b border-[#eef2f6] pb-3">
               <component
                 :is="iconForKind(propInfo.kind)"
                 class="h-6 w-6 shrink-0"
-                :class="iconBadgeClass(propInfo.kind)"
+                :class="iconBadgeClass(propInfo.kind, propInfo.name)"
               />
               <div class="min-w-0">
                 <div class="truncate text-[13.5px] font-semibold text-[#1f2937]">{{ propInfo.name }}</div>
@@ -2665,19 +2692,21 @@ function iconBadgeClass(kind: FileKind): string {
           </div>
         </div>
 
-        <div class="flex justify-end border-t border-[#e5e9ef] bg-white px-4 py-2.5">
+        <div class="flex shrink-0 justify-end border-t border-[#e5e9ef] bg-white px-4 py-2.5">
           <button type="button" class="dsm-btn !rounded-full !px-5" @click="propModalOpen = false">확인</button>
         </div>
+        </div>
       </div>
-    </div>
+    </Teleport>
 
     <!-- Move Destination Modal -->
-    <div
-      v-if="moveModalOpen"
-      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
-      @click.self="moveModalOpen = false"
-    >
-      <div class="flex max-h-[85%] w-full max-w-lg flex-col overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
+    <Teleport to="body">
+      <div
+        v-if="moveModalOpen"
+        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        @click.self="moveModalOpen = false"
+      >
+        <div class="flex max-h-[calc(100vh-32px)] w-full max-w-lg flex-col overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
         <div class="flex shrink-0 items-center justify-between border-b border-[#e5e9ef] bg-white px-4 py-3 text-[13px] font-semibold text-[#2b3643]">
           <div class="flex items-center gap-2">
             <FolderInput class="h-4 w-4 text-[#0086e5]" />
@@ -2795,15 +2824,17 @@ function iconBadgeClass(kind: FileKind): string {
             </button>
           </div>
         </div>
+        </div>
       </div>
-    </div>
+    </Teleport>
 
     <!-- Video Convert Modal -->
-    <div
-      v-if="convertTarget"
-      class="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4"
-      @click.self="convertTarget = null"
-    >
+    <Teleport to="body">
+      <div
+        v-if="convertTarget"
+        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        @click.self="convertTarget = null"
+      >
       <div class="w-full max-w-md overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
         <div class="flex items-center justify-between border-b border-[#e5e9ef] bg-white px-4 py-3 text-[13px] font-semibold text-[#2b3643]">
           <div class="flex items-center gap-2">
@@ -2860,7 +2891,8 @@ function iconBadgeClass(kind: FileKind): string {
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </Teleport>
 
     <ShareModal
       v-if="shareTarget"

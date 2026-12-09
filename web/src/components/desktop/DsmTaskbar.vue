@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   AlertTriangle,
   ArrowUpToLine,
@@ -58,7 +58,27 @@ const pwModalOpen = ref(false)
 const currentPassword = ref('')
 const newPassword = ref('')
 const pwStatus = ref('')
+const pwSaving = ref(false)
 const clockText = ref('')
+
+const launcherInputRef = ref<HTMLInputElement | null>(null)
+const pwInputRef = ref<HTMLInputElement | null>(null)
+
+watch(launcherOpen, (open) => {
+  if (open) {
+    void nextTick(() => {
+      launcherInputRef.value?.focus()
+    })
+  }
+})
+
+watch(pwModalOpen, (open) => {
+  if (open) {
+    void nextTick(() => {
+      pwInputRef.value?.focus()
+    })
+  }
+})
 
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let notifTimer: ReturnType<typeof setInterval> | null = null
@@ -264,8 +284,28 @@ async function handleLogout(): Promise<void> {
   await authStore.logout()
 }
 
+function handleLauncherSearchEnter(): void {
+  const first = filteredApps.value[0]
+  if (first) {
+    handleSelectApp(first)
+  }
+}
+
+function handleTaskbarIconAuxClick(ev: MouseEvent, winId: string): void {
+  if (ev.button === 1) {
+    ev.preventDefault()
+    desktopStore.closeWindow(winId)
+  }
+}
+
 async function handlePasswordSave(): Promise<void> {
+  if (pwSaving.value) return
   pwStatus.value = ''
+  if (!currentPassword.value || newPassword.value.length < 8) {
+    pwStatus.value = '현재 비밀번호와 8자 이상의 새 비밀번호를 입력하세요.'
+    return
+  }
+  pwSaving.value = true
   try {
     await api.changePassword({
       currentPassword: currentPassword.value,
@@ -276,6 +316,8 @@ async function handlePasswordSave(): Promise<void> {
     pwModalOpen.value = false
   } catch (err) {
     pwStatus.value = err instanceof Error ? err.message : '비밀번호 변경 실패'
+  } finally {
+    pwSaving.value = false
   }
 }
 </script>
@@ -323,8 +365,9 @@ async function handlePasswordSave(): Promise<void> {
               ? 'bg-white/20'
               : 'hover:bg-white/12'
           "
-          :title="win.title"
+          :title="`${win.title} (휠 클릭으로 닫기)`"
           @click="closeAllMenus(); desktopStore.toggleMinimize(win.id)"
+          @auxclick="handleTaskbarIconAuxClick($event, win.id)"
         >
           <div class="h-[22px] w-[22px]">
             <DsmAppIcon :app-id="win.appId" size="sm" class="!h-[22px] !w-[22px]" />
@@ -469,7 +512,7 @@ async function handlePasswordSave(): Promise<void> {
     <div
       v-if="userMenuOpen || notifOpen || uploadQueueOpen || bgTasksOpen"
       class="pointer-events-auto fixed inset-0 z-30"
-      @click="closeAllMenus"
+      @pointerdown="closeAllMenus"
     />
 
     <!-- 5. DSM 7 Upload Queue Panel -->
@@ -716,7 +759,7 @@ async function handlePasswordSave(): Promise<void> {
 
           <button
             type="button"
-            class="mt-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-[#94a3b8] opacity-0 transition group-hover:opacity-100 hover:bg-[#e5e9ef] hover:text-[#333f4d]"
+            class="mt-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-[#94a3b8] opacity-70 transition sm:opacity-0 sm:group-hover:opacity-100 hover:bg-[#e5e9ef] hover:text-[#333f4d]"
             title="알림 삭제"
             @click.stop="handleDeleteNotification(item.id)"
           >
@@ -779,16 +822,21 @@ async function handlePasswordSave(): Promise<void> {
           <div class="relative">
             <Search class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-white/55" />
             <input
+              ref="launcherInputRef"
               v-model="searchQuery"
               type="text"
-              autofocus
-              placeholder="패키지 및 응용 프로그램 검색..."
+              placeholder="패키지 및 응용 프로그램 검색... (Enter로 바로 실행)"
               class="h-9 w-full rounded-[4px] border border-white/18 bg-white/10 pr-3 pl-8.5 text-[12.5px] text-white placeholder-white/55 transition focus:border-[#0086e5] focus:bg-white/15 focus:outline-none"
+              @keydown.enter.prevent="handleLauncherSearchEnter"
             />
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 overflow-y-auto p-4 sm:grid-cols-4">
+        <div v-if="filteredApps.length === 0" class="py-12 text-center text-[12.5px] text-white/60">
+          '{{ searchQuery.trim() }}'에 일치하는 응용 프로그램이 없습니다.
+        </div>
+
+        <div v-else class="grid grid-cols-3 gap-2 overflow-y-auto p-4 sm:grid-cols-4">
           <button
             v-for="app in filteredApps"
             :key="app.id"
@@ -839,6 +887,7 @@ async function handlePasswordSave(): Promise<void> {
           <div>
             <label class="mb-1 block text-[12px] font-medium text-[#5a6776]">현재 비밀번호</label>
             <input
+              ref="pwInputRef"
               v-model="currentPassword"
               type="password"
               placeholder="현재 비밀번호 입력"
@@ -859,7 +908,9 @@ async function handlePasswordSave(): Promise<void> {
 
         <div class="flex items-center justify-end gap-2 border-t border-[#e8ecf0] bg-white px-4 py-3">
           <button type="button" class="dsm-btn !rounded-full !px-4" @click="pwModalOpen = false">취소</button>
-          <button type="submit" class="dsm-btn dsm-btn-primary !rounded-full !px-5">적용</button>
+          <button type="submit" class="dsm-btn dsm-btn-primary !rounded-full !px-5" :disabled="pwSaving">
+            {{ pwSaving ? '적용 중...' : '적용' }}
+          </button>
         </div>
       </form>
     </div>

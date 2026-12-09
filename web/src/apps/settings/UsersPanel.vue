@@ -170,16 +170,17 @@ onMounted(() => {
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-[#0070e0] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#005ec0]"
+          class="dsm-btn dsm-btn-primary"
           @click="createOpen = !createOpen"
         >
           <UserPlus class="h-3.5 w-3.5" />
-          사용자 추가
+          <span>사용자 추가</span>
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+          class="dsm-btn"
           :disabled="loading"
+          title="새로고침"
           @click="refresh"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
@@ -195,53 +196,52 @@ onMounted(() => {
     </div>
 
     <!-- Create User Panel -->
-    <div v-if="createOpen" class="rounded-xl border border-sky-200 bg-sky-50/50 p-4">
+    <form v-if="createOpen" class="rounded-[5px] border border-[#b6dcfb] bg-[#e7f3ff]/45 p-4" @submit.prevent="handleCreateUser">
       <div class="mb-3 flex items-center gap-2 text-[13px] font-semibold text-slate-900">
-        <Plus class="h-4 w-4 text-sky-600" />
-        새 사용자 생성
+        <Plus class="h-4 w-4 text-[#0086e5]" />
+        <span>새 사용자 생성</span>
       </div>
-      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-4">
         <input
           v-model="newUsername"
           type="text"
           placeholder="아이디 (영문/숫자 2~32자)"
-          class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-800"
+          class="dsm-input w-full"
         />
         <input
           v-model="newPassword"
           type="password"
           placeholder="초기 비밀번호 (8자 이상)"
-          class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-800"
+          class="dsm-input w-full"
         />
         <select
           v-model="newRole"
-          class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-800"
+          class="dsm-select w-full"
         >
           <option value="user">일반 사용자 (User)</option>
           <option value="admin">관리자 (Admin)</option>
         </select>
         <div class="flex gap-2">
           <button
-            type="button"
-            class="flex-1 rounded-lg bg-[#0070e0] px-3 py-2 text-[12px] font-semibold text-white hover:bg-[#005ec0] disabled:opacity-50"
+            type="submit"
+            class="dsm-btn dsm-btn-primary flex-1"
             :disabled="busy"
-            @click="handleCreateUser"
           >
             생성
           </button>
           <button
             type="button"
-            class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[12px] text-slate-600 hover:bg-slate-50"
+            class="dsm-btn"
             @click="createOpen = false"
           >
             취소
           </button>
         </div>
       </div>
-    </div>
+    </form>
 
     <!-- Users Table -->
-    <div class="rounded-xl border border-slate-200 bg-white">
+    <div class="rounded-[5px] border border-[#e5e9ef] bg-white shadow-2xs">
       <div class="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-[13px] font-semibold text-slate-800">
         <Users class="h-4 w-4 text-sky-600" />
         등록된 사용자 ({{ users.length }})

@@ -78,6 +78,10 @@ func (m *ConvertManager) SetBaseContext(ctx context.Context) {
 }
 
 func BuildConvertFFmpegArgs(inputPath, outPath, vaapiDevice string, copyVideo, copyAudio bool) []string {
+	return buildConvertFFmpegArgsMode(inputPath, outPath, vaapiDevice, false, copyVideo, copyAudio)
+}
+
+func buildConvertFFmpegArgsMode(inputPath, outPath, vaapiDevice string, hybridVAAPI, copyVideo, copyAudio bool) []string {
 	args := []string{
 		"-y",
 		"-progress", "pipe:1",
@@ -87,14 +91,23 @@ func BuildConvertFFmpegArgs(inputPath, outPath, vaapiDevice string, copyVideo, c
 
 	if copyVideo {
 		args = append(args, "-i", inputPath, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy")
-	} else if vaapiDevice != "" {
+	} else if vaapiDevice != "" && !hybridVAAPI {
 		args = append(args,
 			"-hwaccel", "vaapi",
 			"-hwaccel_device", vaapiDevice,
 			"-hwaccel_output_format", "vaapi",
 			"-i", inputPath,
 			"-map", "0:v:0", "-map", "0:a:0?",
-			"-vf", "scale_vaapi=format=nv12",
+			"-vf", "format=nv12|vaapi,hwupload",
+			"-c:v", "h264_vaapi",
+			"-qp", "23",
+		)
+	} else if vaapiDevice != "" && hybridVAAPI {
+		args = append(args,
+			"-vaapi_device", vaapiDevice,
+			"-i", inputPath,
+			"-map", "0:v:0", "-map", "0:a:0?",
+			"-vf", "format=nv12,hwupload",
 			"-c:v", "h264_vaapi",
 			"-qp", "23",
 		)
@@ -375,7 +388,19 @@ func (m *ConvertManager) runJob(
 	args := BuildConvertFFmpegArgs(srcRealPath, tempPath, vaapiDev, copyVideo, copyAudio)
 	err := m.runFFmpegOnce(ctx, id, args, cur.DurationSec)
 
-	// Fallback from VAAPI to software libx264 if VAAPI fails.
+	// Tier 2: Hybrid VAAPI (CPU decode + iGPU h264_vaapi encode), handles 10-bit HEVC or unsupported HW decode.
+	if err != nil && vaapiDev != "" && !copyVideo && ctx.Err() == nil {
+		_ = os.Remove(tempPath)
+		m.updateJob(id, func(j *ConvertJob) {
+			j.HWAccel = "vaapi"
+			j.Progress = 0
+			j.OutTimeSec = 0
+		})
+		hybridArgs := buildConvertFFmpegArgsMode(srcRealPath, tempPath, vaapiDev, true, false, copyAudio)
+		err = m.runFFmpegOnce(ctx, id, hybridArgs, cur.DurationSec)
+	}
+
+	// Tier 3: Fallback to software libx264 only if both VAAPI modes fail.
 	if err != nil && vaapiDev != "" && !copyVideo && ctx.Err() == nil {
 		_ = os.Remove(tempPath)
 		m.updateJob(id, func(j *ConvertJob) {

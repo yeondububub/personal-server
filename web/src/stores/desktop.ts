@@ -191,11 +191,11 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
   {
     id: 'settings',
     title: '설정',
-    subtitle: '탭 이름, 파비콘, 배경화면 및 시계 형식',
+    subtitle: '제어판 · 네트워크 · 방화벽 · 사용자 및 개인화',
     requiresPrivate: false,
     showOnDesktop: true,
-    defaultWidth: 760,
-    defaultHeight: 540,
+    defaultWidth: 920,
+    defaultHeight: 620,
   },
 ]
 

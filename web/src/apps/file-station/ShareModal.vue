@@ -95,9 +95,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-    @click.self="emit('close')"
+  <Teleport to="body">
+    <div
+      class="fixed inset-0 z-[260] flex items-center justify-center bg-black/45 p-4"
+      @click.self="emit('close')"
   >
     <div class="w-full max-w-lg overflow-hidden rounded-[6px] border border-[#cbd5e1] bg-white text-[#1e293b] shadow-xl">
       <div class="flex items-center justify-between border-b border-[#dce2ea] bg-[#f4f6f9] px-4 py-2.5">
@@ -227,5 +228,6 @@ onMounted(() => {
         </button>
       </div>
     </div>
-  </div>
+    </div>
+  </Teleport>
 </template>

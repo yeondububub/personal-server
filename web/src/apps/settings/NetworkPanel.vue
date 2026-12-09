@@ -37,12 +37,12 @@ onMounted(() => {
       </div>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+        class="dsm-btn"
         :disabled="loading"
         @click="refresh"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
-        새로고침
+        <span>새로고침</span>
       </button>
     </div>
 
@@ -52,11 +52,11 @@ onMounted(() => {
 
     <div v-if="data" class="space-y-5">
       <!-- VPN Status Cards -->
-      <div class="rounded-xl border border-slate-200 bg-white p-4">
-        <div class="mb-3 flex items-center justify-between">
-          <div class="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
-            <ShieldCheck class="h-4 w-4 text-sky-600" />
-            VPN 연결 상태
+      <div class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs">
+        <div class="mb-3 flex items-center justify-between border-b border-dashed border-[#dce2ea] pb-2.5">
+          <div class="flex items-center gap-2 text-[13.5px] font-semibold text-[#0086e5]">
+            <ShieldCheck class="h-4 w-4 text-[#0086e5]" />
+            <span>VPN 연결 상태</span>
           </div>
           <span class="text-[11px] text-slate-500">호스트명: {{ data.hostname || '-' }}</span>
         </div>
@@ -106,10 +106,10 @@ onMounted(() => {
       </div>
 
       <!-- Network Interfaces Table -->
-      <div class="rounded-xl border border-slate-200 bg-white">
-        <div class="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-[13px] font-semibold text-slate-800">
-          <Network class="h-4 w-4 text-sky-600" />
-          네트워크 인터페이스 ({{ data.interfaces.length }})
+      <div class="rounded-[5px] border border-[#e5e9ef] bg-white shadow-2xs">
+        <div class="flex items-center gap-2 border-b border-[#e5e9ef] px-4 py-3 text-[13.5px] font-semibold text-[#0086e5]">
+          <Network class="h-4 w-4 text-[#0086e5]" />
+          <span>네트워크 인터페이스 ({{ data.interfaces.length }})</span>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-[12px]">

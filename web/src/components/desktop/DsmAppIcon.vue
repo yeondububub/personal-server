@@ -30,252 +30,319 @@ function sizeClass(size: 'xs' | 'sm' | 'md' | 'lg'): string {
 </script>
 
 <template>
-  <div class=" inline-flex shrink-0 select-none items-center justify-center" :class="sizeClass(size)">
-    <!-- File Station: Synology golden-amber folder + crisp white/blue inner sheet -->
-    <svg v-if="appId === 'file-station'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+  <div class="inline-flex shrink-0 select-none items-center justify-center" :class="sizeClass(size)">
+    <!-- File Station: SF Symbols `folder.fill` on macOS Blue squircle -->
+    <svg v-if="appId === 'file-station'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
       <defs>
-        <linearGradient id="fs-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#FFE082" />
-          <stop offset="100%" stop-color="#F59E0B" />
-        </linearGradient>
-        <linearGradient id="fs-front" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#FCD34D" />
-          <stop offset="100%" stop-color="#D97706" />
+        <linearGradient id="sf-file-station" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#38B6FF" />
+          <stop offset="100%" stop-color="#007AFF" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1" />
-      <path d="M13 20a4 4 0 0 1 4-4h10l4 4h16a4 4 0 0 1 4 4v22a4 4 0 0 1-4 4H17a4 4 0 0 1-4-4V20z" fill="url(#fs-bg)" />
-      <rect x="17" y="21" width="30" height="14" rx="2.5" fill="#FFFFFF" />
-      <rect x="21" y="25" width="14" height="2.2" rx="1" fill="#0572EC" />
-      <rect x="21" y="29.5" width="20" height="2" rx="1" fill="#94A3B8" />
-      <path d="M13 28.5A3.5 3.5 0 0 1 16.5 25h31A3.5 3.5 0 0 1 51 28.5V46a4 4 0 0 1-4 4H17a4 4 0 0 1-4-4V28.5z" fill="url(#fs-front)" />
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-file-station)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <!-- Back folder tab (hierarchical secondary) -->
+      <path
+        d="M15 21.5a4.5 4.5 0 0 1 4.5-4.5h8.2c1.4 0 2.7.65 3.55 1.75l1.6 2.05c.55.7 1.4 1.1 2.3 1.1H44.5A4.5 4.5 0 0 1 49 26.4V31H15v-9.5z"
+        fill="rgba(255,255,255,0.58)"
+      />
+      <!-- Front folder sheet (hierarchical primary) -->
+      <rect x="15" y="25" width="34" height="22" rx="4.5" fill="#FFFFFF" />
     </svg>
 
-    <!-- Control Panel / Shared Folder Mounts: DSM Control Panel silver-blue sliders & storage bay -->
-    <svg v-else-if="appId === 'mounts'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+    <!-- Mount Manager: SF Symbols `externaldrive.connected.to.line.below.fill` -->
+    <svg v-else-if="appId === 'mounts'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
       <defs>
-        <linearGradient id="cp-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#F1F5F9" />
-          <stop offset="100%" stop-color="#CBD5E1" />
+        <linearGradient id="sf-mounts" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#64748B" />
+          <stop offset="100%" stop-color="#334155" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#cp-bg)" stroke="#94A3B8" stroke-width="1" />
-      <rect x="14" y="16" width="36" height="12" rx="3" fill="#334155" />
-      <circle cx="20" cy="22" r="2.2" fill="#10B981" />
-      <rect x="26" y="20.8" width="18" height="2.4" rx="1.2" fill="#94A3B8" />
-      <rect x="14" y="32" width="36" height="16" rx="3" fill="#1E293B" />
-      <circle cx="20" cy="40" r="2.2" fill="#0572EC" />
-      <rect x="26" y="38.8" width="18" height="2.4" rx="1.2" fill="#64748B" />
-      <circle cx="45" cy="45" r="9" fill="#0572EC" />
-      <path d="M45 40.5v9M40.5 45h9" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" />
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-mounts)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.24)" stroke-width="1" />
+      <!-- Drive body -->
+      <path
+        d="M19.5 16h25a4 4 0 0 1 3.9 3.1l2.1 9.4H13.5l2.1-9.4A4 4 0 0 1 19.5 16z"
+        fill="rgba(255,255,255,0.52)"
+      />
+      <rect x="13.5" y="27.5" width="37" height="11.5" rx="3.5" fill="#FFFFFF" />
+      <circle cx="43.5" cy="33.25" r="2" fill="#334155" />
+      <!-- Connection stem & line below -->
+      <path d="M32 39v8" stroke="rgba(255,255,255,0.75)" stroke-width="2.6" stroke-linecap="round" />
+      <path d="M19 47h26" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" />
+      <circle cx="32" cy="47" r="3" fill="#FFFFFF" />
     </svg>
 
-    <!-- Docker Manager: Deep-sky container ship & blocks squircle -->
-    <svg v-else-if="appId === 'docker'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+    <!-- Docker Manager: SF Symbols `shippingbox.fill` / `square.stack.3d.up.fill` -->
+    <svg v-else-if="appId === 'docker'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
       <defs>
-        <linearGradient id="dk-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#0EA5E9" />
-          <stop offset="100%" stop-color="#0369A1" />
+        <linearGradient id="sf-docker" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#32ADE6" />
+          <stop offset="100%" stop-color="#0070E0" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#dk-bg)" />
-      <g fill="#FFFFFF">
-        <rect x="15" y="29" width="7" height="6" rx="1.2" />
-        <rect x="24" y="29" width="7" height="6" rx="1.2" />
-        <rect x="33" y="29" width="7" height="6" rx="1.2" />
-        <rect x="24" y="21" width="7" height="6" rx="1.2" opacity="0.92" />
-        <rect x="33" y="21" width="7" height="6" rx="1.2" opacity="0.92" />
-        <rect x="33" y="13" width="7" height="6" rx="1.2" opacity="0.82" />
-      </g>
-      <path d="M12 38h35c1.5-2 3.8-2.4 5.5-1.2-1 3.6-3.2 6.8-7.4 8.5-4.3 1.8-9.8 2.2-15.4 2.2-9.5 0-16.5-3.4-17.7-9.5z" fill="#E0F2FE" />
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-docker)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <!-- Bottom 3D stack layer -->
+      <path
+        d="M15.5 39.2L32 48l16.5-8.8a1.4 1.4 0 0 0 0-2.46L32 28l-16.5 8.74a1.4 1.4 0 0 0 0 2.46z"
+        fill="rgba(255,255,255,0.42)"
+      />
+      <!-- Middle 3D stack layer -->
+      <path
+        d="M15.5 32.7L32 41.5l16.5-8.8a1.4 1.4 0 0 0 0-2.46L32 21.5l-16.5 8.74a1.4 1.4 0 0 0 0 2.46z"
+        fill="rgba(255,255,255,0.72)"
+      />
+      <!-- Top 3D stack layer -->
+      <path
+        d="M15.5 26.2L32 35l16.5-8.8a1.4 1.4 0 0 0 0-2.46L32 15l-16.5 8.74a1.4 1.4 0 0 0 0 2.46z"
+        fill="#FFFFFF"
+      />
     </svg>
 
-    <!-- Wargame / Container Manager: Synology Container Manager stacked isometric blue blocks -->
-    <svg v-else-if="appId === 'wargame'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+    <!-- Wargame Runner: SF Symbols `shield.lefthalf.filled` / `flag.fill` -->
+    <svg v-else-if="appId === 'wargame'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
       <defs>
-        <linearGradient id="wg-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#1E88E5" />
-          <stop offset="100%" stop-color="#0052CC" />
+        <linearGradient id="sf-wargame" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7B79FF" />
+          <stop offset="100%" stop-color="#5856D6" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#wg-bg)" />
-      <g fill="#FFFFFF">
-        <rect x="15" y="33" width="9.5" height="9.5" rx="1.8" opacity="0.95" />
-        <rect x="27" y="33" width="9.5" height="9.5" rx="1.8" opacity="0.95" />
-        <rect x="39" y="33" width="9.5" height="9.5" rx="1.8" opacity="0.95" />
-        <rect x="21" y="21.5" width="9.5" height="9.5" rx="1.8" opacity="0.88" />
-        <rect x="33" y="21.5" width="9.5" height="9.5" rx="1.8" opacity="0.88" />
-      </g>
-      <path d="M13 46.5h38" stroke="#93C5FD" stroke-width="2.5" stroke-linecap="round" />
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-wargame)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.26)" stroke-width="1" />
+      <!-- SF Flagpole -->
+      <path d="M21 16v32" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" />
+      <!-- SF Waving Flag (hierarchical) -->
+      <path
+        d="M22.5 18.5c4.5-2.4 9.5-2.4 14 0 3.8 2 7.5 1.9 10.5.3v16.4c-3 1.6-6.7 1.7-10.5-.3-4.5-2.4-9.5-2.4-14 0V18.5z"
+        fill="rgba(255,255,255,0.45)"
+      />
+      <path
+        d="M22.5 18.5c4.5-2.4 9.5-2.4 14 0v16.4c-4.5-2.4-9.5-2.4-14 0V18.5z"
+        fill="#FFFFFF"
+      />
     </svg>
 
-    <!-- Resource Monitor: Synology teal telemetry dial & pulse -->
-    <svg v-else-if="appId === 'monitor'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+    <!-- Resource Monitor: SF Symbols `gauge.with.dots.needle.67percent` -->
+    <svg v-else-if="appId === 'monitor'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
       <defs>
-        <linearGradient id="rm-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#14B8A6" />
-          <stop offset="100%" stop-color="#0F766E" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#rm-bg)" />
-      <circle cx="32" cy="34" r="16" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4" />
-      <path d="M18.5 42A16 16 0 1 1 46 26" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" />
-      <path d="M32 34L41 25" stroke="#FEF08A" stroke-width="3" stroke-linecap="round" />
-      <circle cx="32" cy="34" r="3.2" fill="#FFFFFF" />
-    </svg>
-
-    <!-- Storage Manager: Synology DiskStation emerald-slate drive bay -->
-    <svg v-else-if="appId === 'storage-manager'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="sm-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#10B981" />
-          <stop offset="100%" stop-color="#047857" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#sm-bg)" />
-      <rect x="14" y="14" width="36" height="10" rx="2.5" fill="#F8FAFC" />
-      <circle cx="20" cy="19" r="2" fill="#10B981" />
-      <rect x="26" y="17.8" width="18" height="2.4" rx="1.2" fill="#94A3B8" />
-      <rect x="14" y="27" width="36" height="10" rx="2.5" fill="#F8FAFC" />
-      <circle cx="20" cy="32" r="2" fill="#10B981" />
-      <rect x="26" y="30.8" width="18" height="2.4" rx="1.2" fill="#94A3B8" />
-      <rect x="14" y="40" width="36" height="10" rx="2.5" fill="#E2E8F0" />
-      <circle cx="20" cy="45" r="2" fill="#0572EC" />
-      <rect x="26" y="43.8" width="18" height="2.4" rx="1.2" fill="#64748B" />
-    </svg>
-
-    <!-- Log Center: Synology indigo-amber log book -->
-    <svg v-else-if="appId === 'log-center'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="lc-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#6366F1" />
-          <stop offset="100%" stop-color="#4338CA" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#lc-bg)" />
-      <rect x="16" y="14" width="32" height="36" rx="4" fill="#FFFFFF" />
-      <circle cx="23" cy="24" r="2.2" fill="#10B981" />
-      <rect x="28" y="22.6" width="14" height="2.8" rx="1.4" fill="#475569" />
-      <circle cx="23" cy="32" r="2.2" fill="#0086E5" />
-      <rect x="28" y="30.6" width="14" height="2.8" rx="1.4" fill="#64748B" />
-      <circle cx="23" cy="40" r="2.2" fill="#F59E0B" />
-      <rect x="28" y="38.6" width="10" height="2.8" rx="1.4" fill="#94A3B8" />
-    </svg>
-
-    <!-- Web Terminal: Crisp dark console squircle -->
-    <svg v-else-if="appId === 'terminal'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="tm-bg" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#334155" />
-          <stop offset="100%" stop-color="#0F172A" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#tm-bg)" stroke="#475569" stroke-width="1" />
-      <circle cx="14" cy="14" r="2" fill="#EF4444" />
-      <circle cx="20.5" cy="14" r="2" fill="#F59E0B" />
-      <circle cx="27" cy="14" r="2" fill="#10B981" />
-      <path d="M17 27l9 7-9 7" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
-      <path d="M30 41h14" stroke="#E2E8F0" stroke-width="3.2" stroke-linecap="round" />
-    </svg>
-
-    <!-- Video Station / Media Player -->
-    <svg v-else-if="appId === 'video-player'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="vp-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#FB7185" />
-          <stop offset="100%" stop-color="#E11D48" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#vp-bg)" />
-      <circle cx="32" cy="32" r="16" fill="rgba(255,255,255,0.2)" />
-      <path d="M27.5 23.5L42 32l-14.5 8.5V23.5z" fill="#FFFFFF" />
-    </svg>
-
-    <!-- Audio Player: Emerald music note squircle -->
-    <svg v-else-if="appId === 'audio-player'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="ap-bg" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id="sf-monitor" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#34D399" />
           <stop offset="100%" stop-color="#059669" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#ap-bg)" />
-      <path d="M27 42V22l19-4v20" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-      <circle cx="22.5" cy="42.5" r="5" fill="#FFFFFF" />
-      <circle cx="41.5" cy="38.5" r="5" fill="#FFFFFF" />
-    </svg>
-
-    <!-- Image Viewer: Synology Photos vibrant sky/sun landscape -->
-    <svg v-else-if="appId === 'image-viewer'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="iv-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#38BDF8" />
-          <stop offset="100%" stop-color="#0284C7" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#iv-bg)" />
-      <circle cx="22" cy="22" r="5" fill="#FDE047" />
-      <path d="M10 47l14-16 10 10 8-9 12 15H10z" fill="#FFFFFF" opacity="0.92" />
-    </svg>
-
-    <!-- PDF Viewer: Crisp red-white PDF document icon -->
-    <svg v-else-if="appId === 'pdf-viewer'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="pdf-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#EF4444" />
-          <stop offset="100%" stop-color="#B91C1C" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#pdf-bg)" />
-      <path d="M19 14h18l9 9v27a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3V17a3 3 0 0 1 3-3z" fill="#FFFFFF" />
-      <path d="M37 14v9h9" fill="#FECACA" />
-      <rect x="20" y="33" width="24" height="11" rx="2.5" fill="#DC2626" />
-      <text x="32" y="41.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#FFFFFF" font-family="sans-serif">PDF</text>
-    </svg>
-
-    <!-- Share Manager: teal-blue link chain -->
-    <svg v-else-if="appId === 'shares'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <defs>
-        <linearGradient id="sh-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#2DD4BF" />
-          <stop offset="100%" stop-color="#0D9488" />
-        </linearGradient>
-      </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#sh-bg)" />
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-monitor)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <!-- Outer gauge arc -->
       <path
-        d="M27.5 36.5l9-9M23 31l-4 4a6.5 6.5 0 0 0 9.2 9.2l4-4M41 33l4-4a6.5 6.5 0 0 0-9.2-9.2l-4 4"
+        d="M17.5 43.5a18 18 0 1 1 29 0"
+        fill="none"
+        stroke="rgba(255,255,255,0.42)"
+        stroke-width="3.6"
+        stroke-linecap="round"
+      />
+      <!-- Active gauge arc -->
+      <path
+        d="M17.5 43.5A18 18 0 0 1 44.8 22.8"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="3.6"
+        stroke-linecap="round"
+      />
+      <!-- Needle & hub -->
+      <path d="M32 36l9.5-10" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" />
+      <circle cx="32" cy="36" r="4" fill="#FFFFFF" />
+    </svg>
+
+    <!-- Storage Manager: SF Symbols `internaldrive.fill` -->
+    <svg v-else-if="appId === 'storage-manager'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-storage" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2DD4BF" />
+          <stop offset="100%" stop-color="#0F766E" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-storage)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <!-- Drive top chassis -->
+      <rect x="14" y="18" width="36" height="28" rx="6" fill="rgba(255,255,255,0.45)" />
+      <!-- Lower faceplate (hierarchical primary) -->
+      <rect x="14" y="33" width="36" height="13" rx="5" fill="#FFFFFF" />
+      <rect x="20" y="38.2" width="14" height="2.6" rx="1.3" fill="#0F766E" opacity="0.55" />
+      <circle cx="43.5" cy="39.5" r="2.2" fill="#0F766E" />
+    </svg>
+
+    <!-- Log Center: SF Symbols `list.bullet.rectangle.portrait.fill` -->
+    <svg v-else-if="appId === 'log-center'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-log-center" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#A78BFA" />
+          <stop offset="100%" stop-color="#6D28D9" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-log-center)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <!-- Portrait sheet -->
+      <rect x="17" y="13" width="30" height="38" rx="5.5" fill="#FFFFFF" />
+      <!-- Bullet list items -->
+      <circle cx="24" cy="23.5" r="2" fill="#6D28D9" />
+      <rect x="29" y="22.1" width="12.5" height="2.8" rx="1.4" fill="#6D28D9" opacity="0.85" />
+      <circle cx="24" cy="32" r="2" fill="#6D28D9" opacity="0.7" />
+      <rect x="29" y="30.6" width="12.5" height="2.8" rx="1.4" fill="#6D28D9" opacity="0.58" />
+      <circle cx="24" cy="40.5" r="2" fill="#6D28D9" opacity="0.45" />
+      <rect x="29" y="39.1" width="9.5" height="2.8" rx="1.4" fill="#6D28D9" opacity="0.4" />
+    </svg>
+
+    <!-- Web Terminal: SF Symbols `apple.terminal.fill` -->
+    <svg v-else-if="appId === 'terminal'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.25)]">
+      <defs>
+        <linearGradient id="sf-terminal" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#3F4754" />
+          <stop offset="100%" stop-color="#171B22" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-terminal)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+      <!-- Terminal rounded inner frame -->
+      <rect x="13" y="16" width="38" height="32" rx="6" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.24)" stroke-width="1.5" />
+      <!-- SF >_ prompt -->
+      <path d="M21 26l7.5 6-7.5 6" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M32.5 38h10" stroke="rgba(255,255,255,0.75)" stroke-width="3.4" stroke-linecap="round" />
+    </svg>
+
+    <!-- Media Player: SF Symbols `play.circle.fill` -->
+    <svg v-else-if="appId === 'video-player'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-video" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#FF5E7E" />
+          <stop offset="100%" stop-color="#E11D48" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-video)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <circle cx="32" cy="32" r="18" fill="rgba(255,255,255,0.26)" />
+      <path
+        d="M27.2 22.8c0-1.35 1.48-2.18 2.64-1.48l14.6 8.84a1.72 1.72 0 0 1 0 2.94l-14.6 8.84c-1.16.7-2.64-.13-2.64-1.48V22.8z"
+        fill="#FFFFFF"
+      />
+    </svg>
+
+    <!-- Audio Player: SF Symbols `music.note` -->
+    <svg v-else-if="appId === 'audio-player'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-audio" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#FF4F7B" />
+          <stop offset="100%" stop-color="#FA233B" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-audio)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <path
+        d="M26 42.5V22.4c0-1.2.84-2.24 2.02-2.49l15.5-3.28A2.2 2.2 0 0 1 46.2 18.8v19.8"
         fill="none"
         stroke="#FFFFFF"
         stroke-width="3.6"
         stroke-linecap="round"
         stroke-linejoin="round"
       />
+      <ellipse cx="21.5" cy="43.5" rx="5.2" ry="4.2" transform="rotate(-14 21.5 43.5)" fill="#FFFFFF" />
+      <ellipse cx="41.5" cy="39.5" rx="5.2" ry="4.2" transform="rotate(-14 41.5 39.5)" fill="#FFFFFF" />
     </svg>
 
-    <!-- Settings: Synology Control Panel slate-blue gear -->
-    <svg v-else-if="appId === 'settings'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
+    <!-- Image Viewer: SF Symbols `photo.fill` -->
+    <svg v-else-if="appId === 'image-viewer'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
       <defs>
-        <linearGradient id="st-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#64748B" />
-          <stop offset="100%" stop-color="#334155" />
+        <linearGradient id="sf-image" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#5AC8FA" />
+          <stop offset="100%" stop-color="#007AFF" />
         </linearGradient>
       </defs>
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#st-bg)" />
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-image)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <rect x="13" y="16" width="38" height="32" rx="6" fill="rgba(255,255,255,0.34)" />
+      <circle cx="23.5" cy="25" r="3.6" fill="#FFFFFF" />
       <path
-        d="M32 18.5l2.6 3.5 4.3-.7 1.1 4.2 4 1.6-1.1 4.2 2.6 3.5-2.6 3.5 1.1 4.2-4 1.6-1.1 4.2-4.3-.7L32 45.5l-2.6-3.5-4.3.7-1.1-4.2-4-1.6 1.1-4.2-2.6-3.5 2.6-3.5-1.1-4.2 4-1.6 1.1-4.2 4.3.7L32 18.5z"
-        fill="#E2E8F0"
+        d="M15.5 44.5l10.2-12.2a2.2 2.2 0 0 1 3.38 0l5.4 6.5 4.2-4.8a2.2 2.2 0 0 1 3.36.06L48.5 44.5a2 2 0 0 1-1.56 3.25H17.06a2 2 0 0 1-1.56-3.25z"
+        fill="#FFFFFF"
       />
-      <circle cx="32" cy="32" r="6.5" fill="#334155" />
-      <circle cx="32" cy="32" r="2.8" fill="#38BDF8" />
     </svg>
 
-    <!-- Text / Code Editor: Synology Text Editor sheet + blue header -->
-    <svg v-else viewBox="0 0 64 64" class="h-full w-full drop-shadow-sm">
-      <rect x="4" y="4" width="56" height="56" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
-      <path d="M4 18A14 14 0 0 1 18 4h28a14 14 0 0 1 14 14v2H4v-2z" fill="#0572EC" />
-      <rect x="15" y="27" width="24" height="3" rx="1.5" fill="#334155" />
-      <rect x="15" y="35" width="34" height="3" rx="1.5" fill="#94A3B8" />
-      <rect x="15" y="43" width="28" height="3" rx="1.5" fill="#94A3B8" />
+    <!-- PDF Viewer: SF Symbols `doc.richtext.fill` -->
+    <svg v-else-if="appId === 'pdf-viewer'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-pdf" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#FF5A4E" />
+          <stop offset="100%" stop-color="#D70015" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-pdf)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <path
+        d="M19.5 13h16.2a3 3 0 0 1 2.12.88l8.3 8.3a3 3 0 0 1 .88 2.12V46a5 5 0 0 1-5 5h-22.5a5 5 0 0 1-5-5V18a5 5 0 0 1 5-5z"
+        fill="#FFFFFF"
+      />
+      <path d="M36.5 13.5V22a2.5 2.5 0 0 0 2.5 2.5h8.5" fill="none" stroke="#D70015" stroke-width="1.8" opacity="0.28" />
+      <rect x="21" y="31" width="22" height="11" rx="3" fill="#D70015" />
+      <text x="32" y="39.2" text-anchor="middle" font-size="8.5" font-weight="700" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, sans-serif">PDF</text>
+    </svg>
+
+    <!-- Share Manager: SF Symbols `link` -->
+    <svg v-else-if="appId === 'shares'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-shares" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#30D5C8" />
+          <stop offset="100%" stop-color="#0284C7" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-shares)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <path
+        d="M27.2 36.8l9.6-9.6"
+        stroke="rgba(255,255,255,0.72)"
+        stroke-width="3.8"
+        stroke-linecap="round"
+      />
+      <path
+        d="M24 29.8l-5.2 5.2a7.4 7.4 0 1 0 10.46 10.46l5.2-5.2M40 34.2l5.2-5.2a7.4 7.4 0 0 0-10.46-10.46l-5.2 5.2"
+        fill="none"
+        stroke="#FFFFFF"
+        stroke-width="3.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+
+    <!-- Settings / Control Panel: SF Symbols `gearshape.fill` -->
+    <svg v-else-if="appId === 'settings'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-settings" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#8E99A8" />
+          <stop offset="100%" stop-color="#4B5563" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-settings)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <!-- Crisp 8-tooth SF gearshape.fill -->
+      <path
+        d="M29.2 14.5a2.8 2.8 0 0 1 5.6 0l.6 3.1a14.6 14.6 0 0 1 3.7 1.5l2.7-1.8a2.8 2.8 0 0 1 3.96 3.96l-1.8 2.7a14.6 14.6 0 0 1 1.5 3.7l3.1.6a2.8 2.8 0 0 1 0 5.6l-3.1.6a14.6 14.6 0 0 1-1.5 3.7l1.8 2.7a2.8 2.8 0 0 1-3.96 3.96l-2.7-1.8a14.6 14.6 0 0 1-3.7 1.5l-.6 3.1a2.8 2.8 0 0 1-5.6 0l-.6-3.1a14.6 14.6 0 0 1-3.7-1.5l-2.7 1.8a2.8 2.8 0 0 1-3.96-3.96l1.8-2.7a14.6 14.6 0 0 1-1.5-3.7l-3.1-.6a2.8 2.8 0 0 1 0-5.6l3.1-.6a14.6 14.6 0 0 1 1.5-3.7l-1.8-2.7a2.8 2.8 0 0 1 3.96-3.96l2.7 1.8a14.6 14.6 0 0 1 3.7-1.5l.6-3.1z"
+        fill="#FFFFFF"
+      />
+      <circle cx="32" cy="32" r="6.8" fill="#5A6574" />
+    </svg>
+
+    <!-- Code / Text Editor: SF Symbols `chevron.left.forwardslash.chevron.right` -->
+    <svg v-else viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-code" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#4DA3FF" />
+          <stop offset="100%" stop-color="#005EDB" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-code)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <path d="M23.5 23.5L15 32l8.5 8.5" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M40.5 23.5L49 32l-8.5 8.5" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M35.2 20.5l-6.4 23" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="3.2" stroke-linecap="round" />
     </svg>
   </div>
 </template>

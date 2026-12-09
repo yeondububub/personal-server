@@ -435,7 +435,7 @@ watch(
 
 <template>
   <div class="flex h-full w-full overflow-hidden bg-[#f6f8fa] text-[12px] text-[#333f4d]">
-    <aside class="flex w-48 shrink-0 flex-col overflow-y-auto border-r border-[#e5e9ef] bg-white p-2.5">
+    <aside class="flex w-40 shrink-0 flex-col overflow-y-auto border-r border-[#e5e9ef] bg-white p-2.5 sm:w-48">
       <div class="mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">시스템</div>
       <nav class="space-y-0.5">
         <button
@@ -514,14 +514,14 @@ watch(
       </nav>
 
       <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">개인화 및 표시</div>
-      <nav class="space-y-1">
+      <nav class="space-y-0.5">
         <button
           type="button"
           class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
           :class="
             activeSection === 'branding'
-              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
-              : 'text-[#334155] hover:bg-[#eaeef4]'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
           "
           @click="activeSection = 'branding'"
         >
@@ -534,8 +534,8 @@ watch(
           class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
           :class="
             activeSection === 'wallpaper'
-              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
-              : 'text-[#334155] hover:bg-[#eaeef4]'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
           "
           @click="activeSection = 'wallpaper'"
         >
@@ -548,8 +548,8 @@ watch(
           class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
           :class="
             activeSection === 'clock'
-              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
-              : 'text-[#334155] hover:bg-[#eaeef4]'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
           "
           @click="activeSection = 'clock'"
         >
@@ -558,15 +558,15 @@ watch(
         </button>
       </nav>
 
-      <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#64748b]">보안 및 세션</div>
-      <nav class="space-y-1">
+      <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">보안 및 세션</div>
+      <nav class="space-y-0.5">
         <button
           type="button"
           class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
           :class="
             activeSection === 'sessions'
-              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
-              : 'text-[#334155] hover:bg-[#eaeef4]'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
           "
           @click="activeSection = 'sessions'"
         >
@@ -579,8 +579,8 @@ watch(
           class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
           :class="
             activeSection === 'history'
-              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
-              : 'text-[#334155] hover:bg-[#eaeef4]'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
           "
           @click="activeSection = 'history'"
         >
@@ -593,8 +593,8 @@ watch(
           class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
           :class="
             activeSection === 'totp'
-              ? 'bg-[#e6f0ff] font-semibold text-[#0058cc]'
-              : 'text-[#334155] hover:bg-[#eaeef4]'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
           "
           @click="activeSection = 'totp'"
         >
