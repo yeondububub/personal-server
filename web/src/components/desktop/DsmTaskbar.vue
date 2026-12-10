@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  Smartphone,
   Trash2,
   User,
   X,
@@ -24,6 +25,7 @@ import { useAuthStore } from '../../stores/auth'
 import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
 import { useSettingsStore } from '../../stores/settings'
 import { useTasksStore } from '../../stores/tasks'
+import { useUiStore } from '../../stores/ui'
 import { api } from '../../api/client'
 import type { NotificationItem } from '../../types/api'
 import { formatBytes } from '../../utils/format'
@@ -42,6 +44,7 @@ const authStore = useAuthStore()
 const desktopStore = useDesktopStore()
 const settingsStore = useSettingsStore()
 const tasksStore = useTasksStore()
+const uiStore = useUiStore()
 
 const launcherOpen = ref(false)
 const searchQuery = ref('')
@@ -796,6 +799,15 @@ async function handlePasswordSave(): Promise<void> {
       >
         <KeyRound class="h-3.5 w-3.5 text-[#5a6776]" />
         <span>비밀번호 변경...</span>
+      </button>
+
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-[#333f4d] hover:bg-[#eef2f6]"
+        @click="userMenuOpen = false; uiStore.setOverride('mobile')"
+      >
+        <Smartphone class="h-3.5 w-3.5 text-[#0086e5]" />
+        <span>모바일 화면으로 전환</span>
       </button>
 
       <div class="my-0.5 border-t border-[#e8ecf0]" />

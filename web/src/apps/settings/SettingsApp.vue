@@ -434,13 +434,13 @@ watch(
 </script>
 
 <template>
-  <div class="flex h-full w-full overflow-hidden bg-[#f6f8fa] text-[12px] text-[#333f4d]">
-    <aside class="flex w-40 shrink-0 flex-col overflow-y-auto border-r border-[#e5e9ef] bg-white p-2.5 sm:w-48">
-      <div class="mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">시스템</div>
-      <nav class="space-y-0.5">
+  <div class="flex h-full w-full flex-col overflow-hidden bg-[#f6f8fa] text-[12px] text-[#333f4d] sm:flex-row">
+    <aside class="flex w-full shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-[#e5e9ef] bg-white p-2 sm:w-48 sm:flex-col sm:items-stretch sm:gap-0 sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-2.5">
+      <div class="mb-1.5 hidden px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a] sm:block">시스템</div>
+      <nav class="flex shrink-0 flex-row gap-1 sm:flex-col sm:gap-0 sm:space-y-0.5">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'info'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -455,7 +455,7 @@ watch(
         <button
           v-if="authStore.isAdmin"
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'services'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -470,7 +470,7 @@ watch(
         <button
           v-if="authStore.isAdmin"
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'network'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -485,7 +485,7 @@ watch(
         <button
           v-if="authStore.isAdmin"
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'firewall'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -500,7 +500,7 @@ watch(
         <button
           v-if="authStore.isAdmin"
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'users'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -513,11 +513,11 @@ watch(
         </button>
       </nav>
 
-      <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">개인화 및 표시</div>
-      <nav class="space-y-0.5">
+      <div class="mt-4 mb-1.5 hidden px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a] sm:block">개인화 및 표시</div>
+      <nav class="flex shrink-0 flex-row gap-1 sm:flex-col sm:gap-0 sm:space-y-0.5">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'branding'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -531,7 +531,7 @@ watch(
 
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'wallpaper'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -545,7 +545,7 @@ watch(
 
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'clock'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -558,11 +558,11 @@ watch(
         </button>
       </nav>
 
-      <div class="mt-4 mb-1.5 px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a]">보안 및 세션</div>
-      <nav class="space-y-0.5">
+      <div class="mt-4 mb-1.5 hidden px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a] sm:block">보안 및 세션</div>
+      <nav class="flex shrink-0 flex-row gap-1 sm:flex-col sm:gap-0 sm:space-y-0.5">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'sessions'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -576,7 +576,7 @@ watch(
 
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'history'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
@@ -590,7 +590,7 @@ watch(
 
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[12px] transition"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
             activeSection === 'totp'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'

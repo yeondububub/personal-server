@@ -24,6 +24,7 @@ import {
 } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useDesktopStore } from '../../stores/desktop'
+import { useUiStore } from '../../stores/ui'
 import { isRecord, type FileEntry, type HlsHwAccel, type MediaInfo } from '../../types/api'
 import { formatDuration } from '../../utils/format'
 import {
@@ -143,6 +144,7 @@ function parentDirectoryOf(relPath: string): string {
 }
 
 const desktopStore = useDesktopStore()
+const uiStore = useUiStore()
 const initialPrefs = parsePreferences(
   typeof window !== 'undefined' ? window.localStorage.getItem(PREFS_STORAGE_KEY) : null,
 )
@@ -676,6 +678,15 @@ function handleCenterClick(): void {
     subtitleMenuOpen.value = false
     return
   }
+  if (uiStore.isMobileLayout) {
+    if (hudVisible.value) {
+      hudVisible.value = false
+      if (hudHideTimer) clearTimeout(hudHideTimer)
+    } else {
+      scheduleHudAutoHide()
+    }
+    return
+  }
   if (clickToggleTimer) clearTimeout(clickToggleTimer)
   clickToggleTimer = setTimeout(() => {
     clickToggleTimer = null
@@ -945,15 +956,26 @@ function handleSeekPointerUp(): void {
 
 async function toggleFullscreen(): Promise<void> {
   const container = stageRef.value
+  const videoEl = videoRef.value
   if (!container) return
   try {
     if (document.fullscreenElement === container) {
       await document.exitFullscreen()
-    } else {
+      return
+    }
+    if (typeof container.requestFullscreen === 'function') {
       await container.requestFullscreen()
+      return
     }
   } catch {
-    return
+    // Fallback for iOS Safari where container.requestFullscreen is unsupported
+  }
+  if (videoEl && 'webkitEnterFullscreen' in videoEl && typeof videoEl.webkitEnterFullscreen === 'function') {
+    try {
+      videoEl.webkitEnterFullscreen()
+    } catch {
+      return
+    }
   }
 }
 
@@ -1245,6 +1267,41 @@ function handlePlaybackRateSelect(ev: Event): void {
           @dblclick="handleCenterDoubleClick"
         />
 
+        <!-- Mobile YouTube-style Center Transport Controls -->
+        <div
+          v-if="
+            uiStore.isMobileLayout &&
+            showHud &&
+            playbackState.kind !== 'loading' &&
+            playbackState.kind !== 'hls-preparing' &&
+            !isBuffering
+          "
+          class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-7"
+        >
+          <button
+            type="button"
+            class="pointer-events-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs active:scale-95 active:bg-black/75"
+            @click.stop="seekBy(-10)"
+          >
+            <Rewind class="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            class="pointer-events-auto flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur-xs active:scale-95 active:bg-black/80"
+            @click.stop="togglePlay"
+          >
+            <Pause v-if="isPlaying" class="h-7 w-7" />
+            <Play v-else class="ml-0.5 h-7 w-7" />
+          </button>
+          <button
+            type="button"
+            class="pointer-events-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs active:scale-95 active:bg-black/75"
+            @click.stop="seekBy(10)"
+          >
+            <FastForward class="h-5 w-5" />
+          </button>
+        </div>
+
         <div
           v-if="subtitleDragOver"
           class="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-[#3b9bff] bg-[#0572ec]/25 text-white"
@@ -1460,7 +1517,8 @@ function handlePlaybackRateSelect(ev: Event): void {
         >
           <div
             ref="seekBarRef"
-            class="group relative mb-2 flex h-4 cursor-pointer items-center"
+            class="group relative mb-2 flex cursor-pointer items-center"
+            :class="uiStore.isMobileLayout ? 'h-7' : 'h-4'"
             @mousemove="handleSeekHover"
             @mouseleave="handleSeekLeave"
             @pointerdown="handleSeekPointerDown"
@@ -1488,7 +1546,7 @@ function handlePlaybackRateSelect(ev: Event): void {
 
             <div
               class="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-white bg-[#0572ec] shadow transition-transform"
-              :class="isScrubbing ? 'scale-110' : 'scale-0 group-hover:scale-100'"
+              :class="isScrubbing ? 'scale-110' : uiStore.isMobileLayout ? 'scale-100' : 'scale-0 group-hover:scale-100'"
               :style="{ left: `${progressPct}%` }"
             />
           </div>
@@ -1574,7 +1632,7 @@ function handlePlaybackRateSelect(ev: Event): void {
                   max="1"
                   step="0.05"
                   :value="isMuted ? 0 : volume"
-                  class="h-1 w-16 cursor-pointer accent-[#0572ec]"
+                  class="hidden h-1 w-16 cursor-pointer accent-[#0572ec] sm:inline-block"
                   aria-label="볼륨"
                   @input="handleVolumeInput"
                 />
@@ -1645,7 +1703,11 @@ function handlePlaybackRateSelect(ev: Event): void {
 
       <aside
         v-if="playlistOpen"
-        class="flex w-64 shrink-0 flex-col border-l border-[#dce2ea] bg-[#f8fafc] text-[#1e293b]"
+        :class="
+          uiStore.isMobileLayout
+            ? 'absolute inset-0 z-40 flex flex-col bg-[#f8fafc] text-[#1e293b]'
+            : 'flex w-64 shrink-0 flex-col border-l border-[#dce2ea] bg-[#f8fafc] text-[#1e293b]'
+        "
       >
         <div class="flex shrink-0 items-center justify-between border-b border-[#dce2ea] px-3 py-2">
           <div class="flex items-center gap-1.5 font-semibold">

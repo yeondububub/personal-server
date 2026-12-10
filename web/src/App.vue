@@ -2,12 +2,15 @@
 import { computed, onMounted } from 'vue'
 import { useAuthStore } from './stores/auth'
 import { useSettingsStore } from './stores/settings'
+import { useUiStore } from './stores/ui'
 import LoginScreen from './components/LoginScreen.vue'
 import PublicShareView from './components/PublicShareView.vue'
 import DsmDesktop from './components/desktop/DsmDesktop.vue'
+import DsmMobileShell from './components/mobile/DsmMobileShell.vue'
 
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
+const uiStore = useUiStore()
 
 const shareToken = computed<string | null>(() => {
   const path = window.location.pathname
@@ -17,6 +20,7 @@ const shareToken = computed<string | null>(() => {
 })
 
 onMounted(() => {
+  uiStore.initViewportListener()
   void settingsStore.loadPublic()
   if (!shareToken.value) {
     void authStore.refreshSession()
@@ -36,5 +40,6 @@ onMounted(() => {
     </div>
   </div>
   <LoginScreen v-else-if="authStore.state.kind === 'unauthenticated'" />
+  <DsmMobileShell v-else-if="uiStore.isMobileLayout" />
   <DsmDesktop v-else />
 </template>

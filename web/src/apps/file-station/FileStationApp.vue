@@ -46,6 +46,7 @@ import { useDesktopStore } from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
 import { useSettingsStore } from '../../stores/settings'
 import { useTasksStore } from '../../stores/tasks'
+import { useUiStore } from '../../stores/ui'
 import type { FileEntry, FileKind, FileStatInfo, MediaInfo, MountRoot } from '../../types/api'
 import {
   emitDsmFilesChanged,
@@ -70,6 +71,7 @@ const desktopStore = useDesktopStore()
 const mountsStore = useMountsStore()
 const settingsStore = useSettingsStore()
 const tasksStore = useTasksStore()
+const uiStore = useUiStore()
 
 type SortField = 'name' | 'size' | 'type' | 'modTime'
 type SortDir = 'asc' | 'desc'
@@ -697,6 +699,14 @@ function toggleCheckbox(entry: FileEntry): void {
 
 function handleRowClick(ev: MouseEvent, entry: FileEntry): void {
   closePopups()
+  if (uiStore.isMobileLayout) {
+    if (selectedPaths.value.length > 0) {
+      toggleCheckbox(entry)
+    } else {
+      handleOpenEntry(entry)
+    }
+    return
+  }
   if (ev.shiftKey && lastSelectedRelPath.value) {
     const list = visibleEntries.value
     const fromIdx = list.findIndex((e) => e.relPath === lastSelectedRelPath.value)
@@ -1592,8 +1602,8 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
       @change="handleFileInputChange"
     />
 
-    <!-- Synology DSM 7 Left Folder Tree Sidebar -->
-    <aside v-if="sidebarOpen" class="flex w-52 shrink-0 flex-col border-r border-[#e5e9ef] bg-white">
+    <!-- Synology DSM 7 Left Folder Tree Sidebar (Desktop) -->
+    <aside v-if="sidebarOpen && !uiStore.isMobileLayout" class="flex w-52 shrink-0 flex-col border-r border-[#e5e9ef] bg-white">
       <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
         <!-- Server Root Tree Header -->
         <button
@@ -1665,10 +1675,34 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
 
     <!-- Right Main Panel -->
     <div class="relative flex min-w-0 flex-1 flex-col bg-white">
+      <!-- Mobile Shared Folder Horizontal Pill Strip -->
+      <div
+        v-if="uiStore.isMobileLayout && roots.length > 0"
+        class="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#e5e9ef] bg-[#f8fafc] px-3 py-2"
+      >
+        <button
+          v-for="root in roots"
+          :key="root.id"
+          type="button"
+          class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors"
+          :class="
+            currentRootId === root.id
+              ? 'bg-[#0086e5] text-white shadow-xs'
+              : 'border border-[#dce2ea] bg-white text-[#334155] active:bg-[#eef2f6]'
+          "
+          @click="loadDirectory(root.id, '')"
+        >
+          <Folder class="h-3.5 w-3.5" :class="currentRootId === root.id ? 'text-white' : 'text-[#f5a623]'" />
+          <span>{{ root.name }}</span>
+          <Lock v-if="root.readOnly" class="h-3 w-3 opacity-75" />
+        </button>
+      </div>
+
       <!-- Top Row 1: Back / Forward / Refresh + Breadcrumb Bar (No Favorites Star) + Search -->
-      <div class="flex shrink-0 items-center gap-2 px-3.5 pt-2.5 pb-1.5">
+      <div class="flex shrink-0 items-center gap-2 px-3 pt-2.5 pb-1.5 sm:px-3.5">
         <div class="flex shrink-0 items-center gap-1">
           <button
+            v-if="!uiStore.isMobileLayout"
             type="button"
             class="flex h-[29px] w-7 cursor-pointer items-center justify-center rounded-[4px] bg-[#eef2f6] text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937]"
             :title="sidebarOpen ? '폴더 트리 숨기기' : '폴더 트리 표시'"
@@ -2181,7 +2215,7 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                 </span>
               </th>
               <th
-                class="w-24 cursor-pointer select-none border-r border-[#eef2f6] px-3 font-medium hover:bg-[#f6f8fa]"
+                class="hidden w-24 cursor-pointer select-none border-r border-[#eef2f6] px-3 font-medium hover:bg-[#f6f8fa] sm:table-cell"
                 @click="toggleSort('size')"
               >
                 <span class="inline-flex items-center gap-1">
@@ -2226,42 +2260,61 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
             <tr
               v-for="entry in visibleEntries"
               :key="entry.relPath"
-              draggable="true"
-              class="h-[36px] cursor-pointer select-none border-b border-[#f3f6f9] transition-colors"
-              :class="
+              :draggable="!uiStore.isMobileLayout"
+              class="cursor-pointer select-none border-b border-[#f3f6f9] transition-colors"
+              :class="[
+                uiStore.isMobileLayout ? 'h-[56px]' : 'h-[36px]',
                 dropTargetFolderRel === entry.relPath
                   ? 'bg-[#dbeafe] text-[#0058cc] ring-1 ring-inset ring-[#0086e5]'
                   : selectedPathSet.has(entry.relPath)
                     ? 'bg-[#e7f3ff] text-[#1f2937]'
-                    : 'text-[#333f4d] hover:bg-[#f6f9fc]'
-              "
+                    : 'text-[#333f4d] hover:bg-[#f6f9fc] active:bg-[#eef4fb]',
+              ]"
               @dragstart="handleEntryDragStart($event, entry)"
               @dragover="handleFolderRowDragOver($event, entry)"
               @dragleave="handleFolderRowDragLeave(entry)"
               @drop="handleFolderRowDrop($event, entry)"
               @click="handleRowClick($event, entry)"
-              @dblclick="handleOpenEntry(entry)"
+              @dblclick="!uiStore.isMobileLayout && handleOpenEntry(entry)"
               @contextmenu="handleRowContextMenu($event, entry)"
             >
               <td class="px-2 text-center" @click.stop>
                 <input
                   type="checkbox"
-                  class="h-3.5 w-3.5 cursor-pointer accent-[#0086e5]"
+                  class="cursor-pointer accent-[#0086e5]"
+                  :class="uiStore.isMobileLayout ? 'h-4 w-4' : 'h-3.5 w-3.5'"
                   :checked="selectedPathSet.has(entry.relPath)"
                   @change="toggleCheckbox(entry)"
                 />
               </td>
-              <td class="px-3">
+              <td class="px-2.5 sm:px-3">
                 <div class="flex min-w-0 items-center gap-2.5">
                   <component
                     :is="iconForKind(entry.kind)"
-                    class="h-4.5 w-4.5 shrink-0"
-                    :class="iconBadgeClass(entry.kind, entry.name)"
+                    class="shrink-0"
+                    :class="[
+                      uiStore.isMobileLayout ? 'h-5.5 w-5.5' : 'h-4.5 w-4.5',
+                      iconBadgeClass(entry.kind, entry.name),
+                    ]"
                   />
-                  <span class="truncate" :title="entry.name">{{ entry.name }}</span>
+                  <div class="min-w-0 flex-1">
+                    <div
+                      class="truncate"
+                      :class="uiStore.isMobileLayout ? 'text-[13.5px] font-medium text-[#1e293b]' : ''"
+                      :title="entry.name"
+                    >
+                      {{ entry.name }}
+                    </div>
+                    <div
+                      v-if="uiStore.isMobileLayout"
+                      class="mt-0.5 truncate text-[11px] text-[#64748b]"
+                    >
+                      {{ entry.isDir ? '폴더' : `${formatBytes(entry.size)} · ${fileTypeLabel(entry)}` }}
+                    </div>
+                  </div>
                 </div>
               </td>
-              <td class="whitespace-nowrap px-3 tabular-nums text-[#5a6776]">
+              <td class="hidden whitespace-nowrap px-3 tabular-nums text-[#5a6776] sm:table-cell">
                 {{ entry.isDir ? '-' : formatBytes(entry.size) }}
               </td>
               <td class="hidden whitespace-nowrap px-3 text-[#5a6776] md:table-cell">
@@ -2273,16 +2326,60 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
               <td class="px-1 text-center" @click.stop>
                 <button
                   type="button"
-                  class="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#7f8c9a] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937]"
+                  class="inline-flex cursor-pointer items-center justify-center rounded text-[#7f8c9a] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937] active:bg-[#e2e8f0]"
+                  :class="uiStore.isMobileLayout ? 'h-8 w-8' : 'h-6 w-6'"
                   title="작업 메뉴"
                   @click="handleRowContextMenu($event, entry)"
                 >
-                  <MoreVertical class="h-3.5 w-3.5" />
+                  <MoreVertical :class="uiStore.isMobileLayout ? 'h-4 w-4' : 'h-3.5 w-3.5'" />
                 </button>
               </td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Mobile Multi-Select Floating Action Bar -->
+      <div
+        v-if="uiStore.isMobileLayout && selectedEntries.length > 0"
+        class="flex shrink-0 items-center justify-between gap-2 border-t border-[#b6dcfb] bg-[#e7f3ff] px-3 py-2 text-[12.5px]"
+      >
+        <span class="font-semibold text-[#005fa8]">{{ selectedEntries.length }}개 선택됨</span>
+        <div class="flex items-center gap-1.5">
+          <button
+            v-if="!currentReadOnly"
+            type="button"
+            class="dsm-btn !h-8 !bg-white !px-2.5"
+            @click="openMoveModal"
+          >
+            <FolderInput class="h-3.5 w-3.5 text-[#0086e5]" />
+            <span>이동</span>
+          </button>
+          <button
+            type="button"
+            class="dsm-btn !h-8 !bg-white !px-2.5"
+            @click="downloadSelectionOrFolder"
+          >
+            <Download class="h-3.5 w-3.5 text-[#0086e5]" />
+            <span>저장</span>
+          </button>
+          <button
+            v-if="!currentReadOnly"
+            type="button"
+            class="dsm-btn dsm-btn-danger !h-8 !px-2.5"
+            @click="openDeleteDialog"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+            <span>삭제</span>
+          </button>
+          <button
+            type="button"
+            class="dsm-btn !h-8 !bg-white !px-2"
+            @click="clearSelection"
+          >
+            해제
+          </button>
+        </div>
       </div>
 
       <!-- Bottom Status Bar (Matching Official DSM 7 Right-Aligned Count + Blue Refresh) -->
@@ -2327,16 +2424,34 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
       </div>
     </div>
 
-    <!-- Synology DSM 7 Right-Click Context Menu -->
+    <!-- Synology DSM 7 Right-Click Context Menu / Mobile Bottom Action Sheet -->
     <Teleport to="body">
+      <div
+        v-if="contextMenu.open && uiStore.isMobileLayout"
+        class="fixed inset-0 z-[249] bg-black/40"
+        @click="closePopups"
+      />
       <div
         v-if="contextMenu.open"
         ref="contextMenuRef"
-        class="fixed z-[250] max-h-[calc(100vh-16px)] w-48 overflow-y-auto rounded-[4px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_10px_28px_rgba(0,0,0,0.22)]"
-        :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+        :class="
+          uiStore.isMobileLayout
+            ? 'fixed inset-x-0 bottom-0 z-[250] max-h-[78vh] overflow-y-auto rounded-t-2xl border-t border-[#c6ced9] bg-white py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-[14px] text-[#1f2937] shadow-2xl [&_button]:px-4 [&_button]:py-2.5'
+            : 'fixed z-[250] max-h-[calc(100vh-16px)] w-48 overflow-y-auto rounded-[4px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_10px_28px_rgba(0,0,0,0.22)]'
+        "
+        :style="uiStore.isMobileLayout ? undefined : { left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
         @click.stop
         @contextmenu.prevent
       >
+      <div
+        v-if="uiStore.isMobileLayout && contextMenu.mode === 'entry' && selectedEntry"
+        class="mb-1 border-b border-[#eef2f6] px-4 pt-1 pb-2.5"
+      >
+        <div class="truncate text-[13.5px] font-semibold text-[#1f2937]">{{ selectedEntry.name }}</div>
+        <div class="text-[11.5px] text-[#64748b]">
+          {{ selectedEntry.isDir ? '폴더' : `${formatBytes(selectedEntry.size)} · ${fileTypeLabel(selectedEntry)}` }}
+        </div>
+      </div>
       <template v-if="contextMenu.mode === 'entry'">
         <button
           v-if="selectedEntry"
