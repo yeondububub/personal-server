@@ -17,5 +17,17 @@ export default defineConfig({
     target: 'es2022',
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('@codemirror') || id.includes('@lezer')) return 'vendor-codemirror'
+          if (id.includes('@xterm')) return 'vendor-xterm'
+          if (id.includes('hls.js')) return 'vendor-hls'
+          if (id.includes('lucide-vue-next')) return 'vendor-icons'
+          return undefined
+        },
+      },
+    },
   },
 })

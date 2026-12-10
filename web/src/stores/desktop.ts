@@ -54,6 +54,7 @@ export interface DesktopAppDefinition {
   readonly title: string
   readonly subtitle: string
   readonly requiresPrivate: boolean
+  readonly requiresAdmin?: boolean
   readonly showOnDesktop: boolean
   readonly defaultWidth: number
   readonly defaultHeight: number
@@ -175,6 +176,7 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     title: '로그 센터',
     subtitle: '파일 감사 로그 및 systemd 서비스 로그',
     requiresPrivate: false,
+    requiresAdmin: true,
     showOnDesktop: true,
     defaultWidth: 880,
     defaultHeight: 560,

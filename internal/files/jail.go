@@ -71,6 +71,10 @@ func (j *Jail) Root(id string) (config.MountRoot, bool) {
 	return r, ok
 }
 
+func (j *Jail) RootForTier(id, accessTier string) (config.MountRoot, error) {
+	return j.rootForTier(id, accessTier)
+}
+
 func (j *Jail) rootForTier(id, accessTier string) (config.MountRoot, error) {
 	j.mu.RLock()
 	r, ok := j.rootsMap[id]

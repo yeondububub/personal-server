@@ -88,7 +88,10 @@ let notifTimer: ReturnType<typeof setInterval> | null = null
 const filteredApps = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   const base = DESKTOP_APPS.filter(
-    (a) => a.showOnDesktop && (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
+    (a) =>
+      a.showOnDesktop &&
+      (!a.requiresAdmin || authStore.isAdmin) &&
+      (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
   )
   if (!q) return base
   return base.filter(
@@ -255,6 +258,7 @@ onMounted(() => {
   clockTimer = setInterval(updateClock, 15000)
   void refreshNotifications(true)
   notifTimer = setInterval(() => {
+    if (document.hidden) return
     void refreshNotifications(true)
   }, 30000)
   window.addEventListener('keydown', handleKeydown)

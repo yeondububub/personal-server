@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Activity, HardDrive, Info, Minus, Plus, X } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
 import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
@@ -13,21 +13,22 @@ import DsmTaskbar from './DsmTaskbar.vue'
 import DsmWallpaper from './DsmWallpaper.vue'
 import DsmWindow from './DsmWindow.vue'
 import DsmConfirmModal from './DsmConfirmModal.vue'
-import FileStationApp from '../../apps/file-station/FileStationApp.vue'
-import VideoPlayerApp from '../../apps/video-player/VideoPlayerApp.vue'
-import AudioPlayerApp from '../../apps/audio-player/AudioPlayerApp.vue'
-import ImageViewerApp from '../../apps/image-viewer/ImageViewerApp.vue'
-import PdfViewerApp from '../../apps/pdf-viewer/PdfViewerApp.vue'
-import CodeEditorApp from '../../apps/code-editor/CodeEditorApp.vue'
-import MountManagerApp from '../../apps/mount-manager/MountManagerApp.vue'
-import DockerManagerApp from '../../apps/docker-manager/DockerManagerApp.vue'
-import MonitorApp from '../../apps/monitor/MonitorApp.vue'
-import StorageManagerApp from '../../apps/storage-manager/StorageManagerApp.vue'
-import LogCenterApp from '../../apps/log-center/LogCenterApp.vue'
-import WargameRunnerApp from '../../apps/wargame/WargameRunnerApp.vue'
-import WebTerminalApp from '../../apps/terminal/WebTerminalApp.vue'
-import ShareManagerApp from '../../apps/shares/ShareManagerApp.vue'
-import SettingsApp from '../../apps/settings/SettingsApp.vue'
+
+const FileStationApp = defineAsyncComponent(() => import('../../apps/file-station/FileStationApp.vue'))
+const VideoPlayerApp = defineAsyncComponent(() => import('../../apps/video-player/VideoPlayerApp.vue'))
+const AudioPlayerApp = defineAsyncComponent(() => import('../../apps/audio-player/AudioPlayerApp.vue'))
+const ImageViewerApp = defineAsyncComponent(() => import('../../apps/image-viewer/ImageViewerApp.vue'))
+const PdfViewerApp = defineAsyncComponent(() => import('../../apps/pdf-viewer/PdfViewerApp.vue'))
+const CodeEditorApp = defineAsyncComponent(() => import('../../apps/code-editor/CodeEditorApp.vue'))
+const MountManagerApp = defineAsyncComponent(() => import('../../apps/mount-manager/MountManagerApp.vue'))
+const DockerManagerApp = defineAsyncComponent(() => import('../../apps/docker-manager/DockerManagerApp.vue'))
+const MonitorApp = defineAsyncComponent(() => import('../../apps/monitor/MonitorApp.vue'))
+const StorageManagerApp = defineAsyncComponent(() => import('../../apps/storage-manager/StorageManagerApp.vue'))
+const LogCenterApp = defineAsyncComponent(() => import('../../apps/log-center/LogCenterApp.vue'))
+const WargameRunnerApp = defineAsyncComponent(() => import('../../apps/wargame/WargameRunnerApp.vue'))
+const WebTerminalApp = defineAsyncComponent(() => import('../../apps/terminal/WebTerminalApp.vue'))
+const ShareManagerApp = defineAsyncComponent(() => import('../../apps/shares/ShareManagerApp.vue'))
+const SettingsApp = defineAsyncComponent(() => import('../../apps/settings/SettingsApp.vue'))
 
 interface NetPoint {
   readonly rxKBps: number
@@ -76,11 +77,25 @@ async function refreshSnapshot(): Promise<void> {
   }
 }
 
+function handleVisibilityChange(): void {
+  if (!document.hidden && widgetOpen.value) {
+    void refreshSnapshot()
+  }
+}
+
 onMounted(() => {
   void refreshSnapshot()
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   snapshotTimer = setInterval(() => {
+    if (!widgetOpen.value || document.hidden) return
     void refreshSnapshot()
   }, 3000)
+})
+
+watch(widgetOpen, (open) => {
+  if (open && !document.hidden) {
+    void refreshSnapshot()
+  }
 })
 
 watch(
@@ -91,13 +106,17 @@ watch(
 )
 
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   if (snapshotTimer) clearInterval(snapshotTimer)
   if (toastTimer) clearTimeout(toastTimer)
 })
 
 const visibleDesktopApps = computed(() =>
   DESKTOP_APPS.filter(
-    (a) => a.showOnDesktop && (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
+    (a) =>
+      a.showOnDesktop &&
+      (!a.requiresAdmin || authStore.isAdmin) &&
+      (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
   ),
 )
 

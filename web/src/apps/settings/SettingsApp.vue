@@ -513,8 +513,8 @@ watch(
         </button>
       </nav>
 
-      <div class="mt-4 mb-1.5 hidden px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a] sm:block">개인화 및 표시</div>
-      <nav class="flex shrink-0 flex-row gap-1 sm:flex-col sm:gap-0 sm:space-y-0.5">
+      <div v-if="authStore.isAdmin" class="mt-4 mb-1.5 hidden px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a] sm:block">개인화 및 표시</div>
+      <nav v-if="authStore.isAdmin" class="flex shrink-0 flex-row gap-1 sm:flex-col sm:gap-0 sm:space-y-0.5">
         <button
           type="button"
           class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"

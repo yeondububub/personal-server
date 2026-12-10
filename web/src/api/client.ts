@@ -525,33 +525,43 @@ export const api = {
     const { uploadId, chunkSize } = parseUploadInit(initRaw)
 
     let offset = 0
-    while (offset < params.file.size) {
+    try {
+      while (offset < params.file.size) {
+        if (params.signal?.aborted) {
+          throw new DOMException('업로드가 취소되었습니다.', 'AbortError')
+        }
+        const end = Math.min(offset + chunkSize, params.file.size)
+        const slice = params.file.slice(offset, end)
+        const chunkRaw = await requestJSON(`/api/files/upload/${encodeURIComponent(uploadId)}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Upload-Offset': String(offset),
+          },
+          signal: params.signal,
+          body: slice,
+        })
+        offset = parseUploadOffset(chunkRaw)
+        params.onProgress?.(offset, params.file.size)
+      }
+
       if (params.signal?.aborted) {
         throw new DOMException('업로드가 취소되었습니다.', 'AbortError')
       }
-      const end = Math.min(offset + chunkSize, params.file.size)
-      const slice = params.file.slice(offset, end)
-      const chunkRaw = await requestJSON(`/api/files/upload/${encodeURIComponent(uploadId)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-Upload-Offset': String(offset),
-        },
+      await requestJSON(`/api/files/upload/${encodeURIComponent(uploadId)}/complete`, {
+        method: 'POST',
         signal: params.signal,
-        body: slice,
       })
-      offset = parseUploadOffset(chunkRaw)
-      params.onProgress?.(offset, params.file.size)
+      params.onProgress?.(params.file.size, params.file.size)
+    } catch (err) {
+      if (params.signal?.aborted) {
+        void fetch(`/api/files/upload/${encodeURIComponent(uploadId)}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+        }).catch(() => undefined)
+      }
+      throw err
     }
-
-    if (params.signal?.aborted) {
-      throw new DOMException('업로드가 취소되었습니다.', 'AbortError')
-    }
-    await requestJSON(`/api/files/upload/${encodeURIComponent(uploadId)}/complete`, {
-      method: 'POST',
-      signal: params.signal,
-    })
-    params.onProgress?.(params.file.size, params.file.size)
   },
 
   async fetchMediaInfo(params: { readonly rootId: string; readonly relPath: string }): Promise<MediaInfo> {

@@ -3,6 +3,7 @@ package files
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -48,6 +50,7 @@ type Handler struct {
 	tempUploadDir string
 	auditFn       AuditFunc
 	permChecker   PermCheckerFunc
+	bgOnce        sync.Once
 }
 
 func NewHandler(jail *Jail, tempUploadDir string) *Handler {
@@ -148,6 +151,7 @@ func (h *Handler) Routes(accessTier string) chi.Router {
 	r.Post("/upload/init", h.handleUploadInit(accessTier))
 	r.Patch("/upload/{uploadID}", h.handleUploadChunk)
 	r.Post("/upload/{uploadID}/complete", h.handleUploadComplete(accessTier))
+	r.Delete("/upload/{uploadID}", h.handleUploadCancel)
 	return r
 }
 
@@ -1161,6 +1165,9 @@ func (h *Handler) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "업로드 세션 메타데이터 오류")
 		return
 	}
+	if !h.requireWrite(w, r, meta.RootID) {
+		return
+	}
 
 	st, err := os.Stat(partPath)
 	if err != nil {
@@ -1250,4 +1257,71 @@ func (h *Handler) handleUploadComplete(accessTier string) http.HandlerFunc {
 			"relPath": cleanRel,
 		})
 	}
+}
+
+func (h *Handler) handleUploadCancel(w http.ResponseWriter, r *http.Request) {
+	uploadID := chi.URLParam(r, "uploadID")
+	if !isValidUploadID(uploadID) {
+		httputil.WriteError(w, http.StatusBadRequest, "유효하지 않은 업로드 ID입니다.")
+		return
+	}
+	partPath, metaPath := h.uploadPaths(uploadID)
+	if rawMeta, err := os.ReadFile(metaPath); err == nil {
+		var meta uploadMeta
+		if json.Unmarshal(rawMeta, &meta) == nil && meta.RootID != "" {
+			if !h.requireWrite(w, r, meta.RootID) {
+				return
+			}
+		}
+	}
+	_ = os.Remove(partPath)
+	_ = os.Remove(metaPath)
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+const staleUploadMaxAge = 12 * time.Hour
+
+func (h *Handler) CleanupStaleUploads(maxAge time.Duration) {
+	if strings.TrimSpace(h.tempUploadDir) == "" {
+		return
+	}
+	entries, err := os.ReadDir(h.tempUploadDir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-maxAge)
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		name := ent.Name()
+		if !strings.HasSuffix(name, ".part") && !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		info, err := ent.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(h.tempUploadDir, name))
+		}
+	}
+}
+
+func (h *Handler) StartBackground(ctx context.Context) {
+	h.bgOnce.Do(func() {
+		h.CleanupStaleUploads(staleUploadMaxAge)
+		go func() {
+			ticker := time.NewTicker(30 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					h.CleanupStaleUploads(staleUploadMaxAge)
+				}
+			}
+		}()
+	})
 }

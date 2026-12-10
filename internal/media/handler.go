@@ -27,6 +27,7 @@ type Handler struct {
 	hls         *HLSManager
 	converter   *ConvertManager
 	thumbsDir   string
+	thumbSem    chan struct{}
 	auditFn     AuditFunc
 	permChecker PermCheckerFunc
 }
@@ -45,6 +46,7 @@ func NewHandler(conn *sql.DB, jail *files.Jail, cacheDir string) *Handler {
 		hls:       NewHLSManager(hlsDir),
 		converter: NewConvertManager(),
 		thumbsDir: thumbsDir,
+		thumbSem:  make(chan struct{}, 2),
 	}
 }
 
@@ -54,6 +56,18 @@ func (h *Handler) SetAuditLogger(fn AuditFunc) {
 
 func (h *Handler) SetPermissionChecker(fn PermCheckerFunc) {
 	h.permChecker = fn
+}
+
+func (h *Handler) requireRead(w http.ResponseWriter, r *http.Request, rootID string) bool {
+	if h.permChecker == nil {
+		return true
+	}
+	canRead, _ := h.permChecker(r, rootID)
+	if !canRead {
+		httputil.WriteError(w, http.StatusForbidden, "이 공유 폴더에 접근할 권한이 없습니다.")
+		return false
+	}
+	return true
 }
 
 func (h *Handler) StartBackground(ctx context.Context) {
@@ -72,8 +86,8 @@ func (h *Handler) Routes(accessTier string) chi.Router {
 	r.Get("/hls/{sessionId}/{file}", h.handleHLSFile)
 	r.Delete("/hls/{sessionId}", h.handleHLSDelete)
 	r.Post("/convert", h.handleStartConvert(accessTier))
-	r.Get("/convert", h.handleListConverts)
-	r.Post("/convert/{id}/cancel", h.handleCancelConvert)
+	r.Get("/convert", h.handleListConverts(accessTier))
+	r.Post("/convert/{id}/cancel", h.handleCancelConvert(accessTier))
 	return r
 }
 
@@ -122,6 +136,9 @@ func (h *Handler) handleInfo(accessTier string) http.HandlerFunc {
 		}
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 
 		realPath, cleanRel, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -174,6 +191,9 @@ func (h *Handler) handleStream(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 
 		realPath, _, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -188,6 +208,9 @@ func (h *Handler) handleSubtitle(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 
 		realPath, _, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -220,6 +243,9 @@ func (h *Handler) handleSaveProgress(accessTier string) http.HandlerFunc {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
+			return
+		}
+		if !h.requireRead(w, r, req.RootID) {
 			return
 		}
 		_, cleanRel, err := h.jail.ResolveExistingForTier(req.RootID, req.RelPath, accessTier)

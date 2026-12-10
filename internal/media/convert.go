@@ -177,6 +177,16 @@ func generateConvertID() string {
 	return hex.EncodeToString(b)
 }
 
+func (m *ConvertManager) Get(id string) (ConvertJob, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.jobs[id]
+	if !ok {
+		return ConvertJob{}, false
+	}
+	return entry.job, true
+}
+
 func (m *ConvertManager) List() []ConvertJob {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -497,21 +507,55 @@ func (h *Handler) handleStartConvert(accessTier string) http.HandlerFunc {
 	}
 }
 
-func (h *Handler) handleListConverts(w http.ResponseWriter, _ *http.Request) {
-	httputil.WriteJSON(w, http.StatusOK, map[string]any{
-		"jobs": h.converter.List(),
-	})
+func (h *Handler) handleListConverts(accessTier string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		all := h.converter.List()
+		filtered := make([]ConvertJob, 0, len(all))
+		for _, job := range all {
+			if _, err := h.jail.RootForTier(job.RootID, accessTier); err != nil {
+				continue
+			}
+			if h.permChecker != nil {
+				canRead, _ := h.permChecker(r, job.RootID)
+				if !canRead {
+					continue
+				}
+			}
+			filtered = append(filtered, job)
+		}
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{
+			"jobs": filtered,
+		})
+	}
 }
 
-func (h *Handler) handleCancelConvert(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(chi.URLParam(r, "id"))
-	if id == "" {
-		httputil.WriteError(w, http.StatusBadRequest, "유효한 작업 ID가 아닙니다.")
-		return
+func (h *Handler) handleCancelConvert(accessTier string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimSpace(chi.URLParam(r, "id"))
+		if id == "" {
+			httputil.WriteError(w, http.StatusBadRequest, "유효한 작업 ID가 아닙니다.")
+			return
+		}
+		job, ok := h.converter.Get(id)
+		if !ok {
+			httputil.WriteError(w, http.StatusNotFound, "진행 중인 변환 작업을 찾을 수 없습니다.")
+			return
+		}
+		if h.permChecker != nil {
+			canRead, canWrite := h.permChecker(r, job.RootID)
+			if !canRead || !canWrite {
+				httputil.WriteError(w, http.StatusForbidden, "이 공유 폴더의 변환 작업을 취소할 권한이 없습니다.")
+				return
+			}
+		}
+		if err := h.jail.CheckWritable(job.RootID, accessTier); err != nil {
+			httputil.WriteError(w, http.StatusForbidden, err.Error())
+			return
+		}
+		if !h.converter.Cancel(id) {
+			httputil.WriteError(w, http.StatusNotFound, "진행 중인 변환 작업을 찾을 수 없습니다.")
+			return
+		}
+		httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
-	if !h.converter.Cancel(id) {
-		httputil.WriteError(w, http.StatusNotFound, "진행 중인 변환 작업을 찾을 수 없습니다.")
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

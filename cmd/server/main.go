@@ -96,6 +96,7 @@ func main() {
 	filesHandler.SetPermissionChecker(permCheck)
 	mediaHandler.SetAuditLogger(logsSvc.RecordFromRequest)
 	mediaHandler.SetPermissionChecker(permCheck)
+	shareHandler.SetPermissionChecker(permCheck)
 
 	webFS, err := personalserver.WebDistFS()
 	if err != nil {
@@ -105,6 +106,7 @@ func main() {
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	wgSvc.StartBackground(sigCtx)
+	filesHandler.StartBackground(sigCtx)
 	mediaHandler.StartBackground(sigCtx)
 	monitorSvc.StartBackground(sigCtx)
 

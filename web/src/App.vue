@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, defineAsyncComponent, onMounted } from 'vue'
 import { useAuthStore } from './stores/auth'
 import { useSettingsStore } from './stores/settings'
 import { useUiStore } from './stores/ui'
 import LoginScreen from './components/LoginScreen.vue'
-import PublicShareView from './components/PublicShareView.vue'
-import DsmDesktop from './components/desktop/DsmDesktop.vue'
-import DsmMobileShell from './components/mobile/DsmMobileShell.vue'
+
+const PublicShareView = defineAsyncComponent(() => import('./components/PublicShareView.vue'))
+const DsmDesktop = defineAsyncComponent(() => import('./components/desktop/DsmDesktop.vue'))
+const DsmMobileShell = defineAsyncComponent(() => import('./components/mobile/DsmMobileShell.vue'))
 
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()

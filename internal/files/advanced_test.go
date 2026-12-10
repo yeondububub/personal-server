@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"personal-server/internal/config"
 )
@@ -130,5 +131,63 @@ func TestAdvancedSearchRecycleCopyExtractStat(t *testing.T) {
 	r.ServeHTTP(emptyRec, httptest.NewRequest(http.MethodPost, "/recycle/empty", bytes.NewReader(emptyBody)))
 	if emptyRec.Code != http.StatusOK {
 		t.Fatalf("empty recycle failed: %d %s", emptyRec.Code, emptyRec.Body.String())
+	}
+}
+
+func TestChunkedUploadCancelAndStaleCleanup(t *testing.T) {
+	rootDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("EvalSymlinks: %v", err)
+	}
+	tempDir := t.TempDir()
+	jail := NewJail([]config.MountRoot{{ID: "main", Name: "Main", Path: rootDir}})
+	h := NewHandler(jail, tempDir)
+	r := h.Routes("private")
+
+	initBody, _ := json.Marshal(map[string]any{
+		"rootId":    "main",
+		"dirPath":   "",
+		"fileName":  "partial.bin",
+		"totalSize": 1024,
+	})
+	initRec := httptest.NewRecorder()
+	r.ServeHTTP(initRec, httptest.NewRequest(http.MethodPost, "/upload/init", bytes.NewReader(initBody)))
+	if initRec.Code != http.StatusCreated {
+		t.Fatalf("upload init failed: %d %s", initRec.Code, initRec.Body.String())
+	}
+	var initResp struct {
+		UploadID string `json:"uploadId"`
+	}
+	_ = json.Unmarshal(initRec.Body.Bytes(), &initResp)
+	if initResp.UploadID == "" {
+		t.Fatal("expected uploadId")
+	}
+
+	cancelRec := httptest.NewRecorder()
+	r.ServeHTTP(cancelRec, httptest.NewRequest(http.MethodDelete, "/upload/"+initResp.UploadID, nil))
+	if cancelRec.Code != http.StatusOK {
+		t.Fatalf("upload cancel failed: %d %s", cancelRec.Code, cancelRec.Body.String())
+	}
+	partPath, metaPath := h.uploadPaths(initResp.UploadID)
+	if _, err := os.Stat(partPath); !os.IsNotExist(err) {
+		t.Fatalf("expected .part removed, got err=%v", err)
+	}
+	if _, err := os.Stat(metaPath); !os.IsNotExist(err) {
+		t.Fatalf("expected .json removed, got err=%v", err)
+	}
+
+	stalePart := filepath.Join(tempDir, "stale.part")
+	freshPart := filepath.Join(tempDir, "fresh.part")
+	_ = os.WriteFile(stalePart, []byte("old"), 0o644)
+	_ = os.WriteFile(freshPart, []byte("new"), 0o644)
+	oldTime := time.Now().Add(-24 * time.Hour)
+	_ = os.Chtimes(stalePart, oldTime, oldTime)
+
+	h.CleanupStaleUploads(12 * time.Hour)
+	if _, err := os.Stat(stalePart); !os.IsNotExist(err) {
+		t.Fatalf("expected stale upload removed, got err=%v", err)
+	}
+	if _, err := os.Stat(freshPart); err != nil {
+		t.Fatalf("expected fresh upload retained, got err=%v", err)
 	}
 }

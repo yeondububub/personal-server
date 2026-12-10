@@ -916,12 +916,16 @@ async function refreshRoots(preferredRoot?: string, preferredPath?: string): Pro
 let unsubscribeFilesChanged: (() => void) | null = null
 
 function handleKeydown(ev: KeyboardEvent): void {
+  const isActiveFileStation = uiStore.isMobileLayout
+    ? desktopStore.windows.every((w) => w.minimized)
+    : desktopStore.activeWindowId === props.windowId
+
   if (ev.key === 'Escape') {
     if (contextMenu.value.open || openMenu.value !== 'none' || advSearchOpen.value) {
       closePopups()
       return
     }
-    if (desktopStore.activeWindowId === props.windowId) {
+    if (isActiveFileStation) {
       if (dialog.value.kind !== 'none') {
         dialog.value = { kind: 'none' }
         return
@@ -941,7 +945,7 @@ function handleKeydown(ev: KeyboardEvent): void {
     }
     return
   }
-  if (desktopStore.activeWindowId !== props.windowId) return
+  if (!isActiveFileStation) return
   if (
     dialog.value.kind !== 'none' ||
     propModalOpen.value ||
@@ -1061,7 +1065,7 @@ function openShareManager(): void {
 
 function openSettingsApp(): void {
   closePopups()
-  if (authStore.accessTier === 'private') {
+  if (authStore.accessTier === 'private' && authStore.isAdmin) {
     openMountManager()
     return
   }

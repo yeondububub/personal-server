@@ -64,6 +64,9 @@ func (h *Handler) handleThumbnail(accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rootID := r.URL.Query().Get("root")
 		rel := r.URL.Query().Get("path")
+		if !h.requireRead(w, r, rootID) {
+			return
+		}
 
 		realPath, _, err := h.jail.ResolveExistingForTier(rootID, rel, accessTier)
 		if err != nil {
@@ -78,9 +81,18 @@ func (h *Handler) handleThumbnail(accessTier string) http.HandlerFunc {
 
 		cachePath := filepath.Join(h.thumbsDir, thumbnailCacheKey(realPath, st.ModTime(), st.Size())+".jpg")
 		if cached, statErr := os.Stat(cachePath); statErr != nil || cached.Size() == 0 {
-			if genErr := generateThumbnail(r.Context(), realPath, cachePath); genErr != nil {
-				httputil.WriteError(w, http.StatusInternalServerError, "썸네일 생성에 실패했습니다.")
+			select {
+			case h.thumbSem <- struct{}{}:
+				defer func() { <-h.thumbSem }()
+			case <-r.Context().Done():
 				return
+			}
+			// Re-check cache in case another request just generated it while we waited.
+			if cached, statErr := os.Stat(cachePath); statErr != nil || cached.Size() == 0 {
+				if genErr := generateThumbnail(r.Context(), realPath, cachePath); genErr != nil {
+					httputil.WriteError(w, http.StatusInternalServerError, "썸네일 생성에 실패했습니다.")
+					return
+				}
 			}
 		}
 

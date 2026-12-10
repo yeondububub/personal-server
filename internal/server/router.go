@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"runtime"
+	"runtime/metrics"
 	"strings"
 	"time"
 
@@ -97,10 +98,7 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 			authed.Post("/auth/totp/disable", deps.Auth.HandleTOTPDisable)
 			authed.Mount("/files", deps.Files.Routes(accessTier))
 			authed.Mount("/media", deps.Media.Routes(accessTier))
-			authed.Mount("/shares", deps.Share.AdminRoutes())
-			if deps.Settings != nil {
-				authed.Mount("/settings", deps.Settings.AdminRoutes())
-			}
+			authed.Mount("/shares", deps.Share.AdminRoutesForTier(accessTier))
 			if deps.Monitor != nil {
 				authed.Mount("/monitor", deps.Monitor.Routes(accessTier))
 			}
@@ -110,16 +108,19 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 			if deps.Notifications != nil {
 				authed.Mount("/notifications", deps.Notifications.Routes())
 			}
-			if deps.Logs != nil {
-				authed.Mount("/logs", deps.Logs.Routes())
-			}
 			authed.Mount("/users", deps.Auth.AdminUserRoutes())
-			if deps.SysAdmin != nil {
-				authed.Group(func(adminOnly chi.Router) {
-					adminOnly.Use(deps.Auth.RequireAdmin)
+			authed.Group(func(adminOnly chi.Router) {
+				adminOnly.Use(deps.Auth.RequireAdmin)
+				if deps.Settings != nil {
+					adminOnly.Mount("/settings", deps.Settings.AdminRoutes())
+				}
+				if deps.Logs != nil {
+					adminOnly.Mount("/logs", deps.Logs.Routes())
+				}
+				if deps.SysAdmin != nil {
 					adminOnly.Mount("/sysadmin", deps.SysAdmin.Routes(accessTier))
-				})
-			}
+				}
+			})
 			authed.Get("/system/summary", handleSystemSummary(deps, accessTier))
 			authed.Get("/system/info", handleSystemInfo(deps, accessTier))
 
@@ -157,11 +158,17 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 	return r
 }
 
+func readHeapObjectsBytes() uint64 {
+	samples := [1]metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(samples[:])
+	if samples[0].Value.Kind() == metrics.KindUint64 {
+		return samples[0].Value.Uint64()
+	}
+	return 0
+}
+
 func handleSystemSummary(deps Dependencies, accessTier string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		var mem runtime.MemStats
-		runtime.ReadMemStats(&mem)
-
 		type diskStat struct {
 			ID         string `json:"id"`
 			Name       string `json:"name"`
@@ -169,10 +176,14 @@ func handleSystemSummary(deps Dependencies, accessTier string) http.HandlerFunc 
 			FreeBytes  uint64 `json:"freeBytes"`
 		}
 		var storageDisks []monitor.DiskStat
+		var appMemoryBytes uint64
 		if deps.Monitor != nil {
-			storageDisks = deps.Monitor.Snapshot(accessTier).Disks
+			snap := deps.Monitor.Snapshot(accessTier)
+			storageDisks = snap.Disks
+			appMemoryBytes = snap.AppMemoryBytes
 		} else {
 			storageDisks = monitor.CollectStorageDisks()
+			appMemoryBytes = readHeapObjectsBytes()
 		}
 		disks := make([]diskStat, 0, len(storageDisks))
 		for _, d := range storageDisks {
@@ -190,7 +201,7 @@ func handleSystemSummary(deps Dependencies, accessTier string) http.HandlerFunc 
 			"goArch":         runtime.GOARCH,
 			"cpuCores":       runtime.NumCPU(),
 			"uptimeSeconds":  int64(time.Since(deps.Started).Seconds()),
-			"appMemoryBytes": mem.Alloc,
+			"appMemoryBytes": appMemoryBytes,
 			"disks":          disks,
 		})
 	}
@@ -209,6 +220,9 @@ func makeSPAHandler(webDist fs.FS) http.HandlerFunc {
 				stat, statErr := f.Stat()
 				_ = f.Close()
 				if statErr == nil && !stat.IsDir() {
+					if strings.HasPrefix(cleanPath, "assets/") {
+						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					}
 					fileServer.ServeHTTP(w, r)
 					return
 				}
@@ -225,6 +239,7 @@ func makeSPAHandler(webDist fs.FS) http.HandlerFunc {
 		defer func() { _ = idx.Close() }()
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.Copy(w, idx)
 	}

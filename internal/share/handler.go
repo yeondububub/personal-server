@@ -35,12 +35,15 @@ type ShareItem struct {
 	CreatedAt     int64  `json:"createdAt"`
 }
 
+type PermCheckerFunc func(r *http.Request, rootID string) (canRead bool, canWrite bool)
+
 type Handler struct {
 	db            *sql.DB
 	jail          *files.Jail
 	publicBaseURL string
 	cookieSecure  bool
 	hmacKey       []byte
+	permChecker   PermCheckerFunc
 }
 
 func NewHandler(conn *sql.DB, jail *files.Jail, publicBaseURL string, cookieSecure bool) (*Handler, error) {
@@ -57,11 +60,34 @@ func NewHandler(conn *sql.DB, jail *files.Jail, publicBaseURL string, cookieSecu
 	}, nil
 }
 
+func (h *Handler) SetPermissionChecker(fn PermCheckerFunc) {
+	h.permChecker = fn
+}
+
+func (h *Handler) canReadRoot(r *http.Request, rootID, accessTier string) bool {
+	root, ok := h.jail.Root(rootID)
+	if !ok {
+		return false
+	}
+	if accessTier != "private" && root.PrivateOnly {
+		return false
+	}
+	if h.permChecker != nil {
+		canRead, _ := h.permChecker(r, rootID)
+		return canRead
+	}
+	return true
+}
+
 func (h *Handler) AdminRoutes() chi.Router {
+	return h.AdminRoutesForTier("private")
+}
+
+func (h *Handler) AdminRoutesForTier(accessTier string) chi.Router {
 	r := chi.NewRouter()
-	r.Get("/", h.handleListShares)
-	r.Post("/", h.handleCreateShare)
-	r.Delete("/{token}", h.handleDeleteShare)
+	r.Get("/", h.handleListShares(accessTier))
+	r.Post("/", h.handleCreateShare(accessTier))
+	r.Delete("/{token}", h.handleDeleteShare(accessTier))
 	return r
 }
 
@@ -110,129 +136,149 @@ func (h *Handler) isShareUnlocked(r *http.Request, token string, pwHash string, 
 	return hmac.Equal([]byte(c.Value), []byte(expected))
 }
 
-func (h *Handler) handleListShares(w http.ResponseWriter, _ *http.Request) {
-	now := time.Now().Unix()
-	_, _ = h.db.Exec(`DELETE FROM share_links WHERE expires_at <= ?`, now)
+func (h *Handler) handleListShares(accessTier string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		now := time.Now().Unix()
+		_, _ = h.db.Exec(`DELETE FROM share_links WHERE expires_at <= ?`, now)
 
-	rows, err := h.db.Query(
-		`SELECT token, root_id, rel_path, is_dir, password_hash, allow_download, expires_at, created_at
-		 FROM share_links
-		 WHERE expires_at > ?
-		 ORDER BY created_at DESC`,
-		now,
-	)
-	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, "공유 링크 목록을 불러오지 못했습니다.")
-		return
-	}
-	defer func() { _ = rows.Close() }()
-
-	items := make([]ShareItem, 0)
-	for rows.Next() {
-		var it ShareItem
-		var isDirInt, allowDlInt int
-		var pwHash string
-		if err := rows.Scan(&it.Token, &it.RootID, &it.RelPath, &isDirInt, &pwHash, &allowDlInt, &it.ExpiresAt, &it.CreatedAt); err != nil {
-			continue
-		}
-		it.IsDir = isDirInt == 1
-		it.HasPassword = pwHash != ""
-		it.AllowDownload = allowDlInt == 1
-		it.Name = filepath.Base(it.RelPath)
-		if it.RelPath == "" || it.Name == "." {
-			it.Name = it.RootID
-		}
-		items = append(items, it)
-	}
-
-	httputil.WriteJSON(w, http.StatusOK, map[string]any{
-		"shares":        items,
-		"publicBaseUrl": h.publicBaseURL,
-	})
-}
-
-func (h *Handler) handleCreateShare(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		RootID        string `json:"rootId"`
-		RelPath       string `json:"relPath"`
-		Password      string `json:"password"`
-		ExpiresHours  int    `json:"expiresHours"`
-		AllowDownload bool   `json:"allowDownload"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
-		return
-	}
-	if req.ExpiresHours <= 0 || req.ExpiresHours > 24*90 {
-		req.ExpiresHours = 24
-	}
-
-	realPath, cleanRel, err := h.jail.ResolveExisting(req.RootID, req.RelPath)
-	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	st, err := os.Stat(realPath)
-	if err != nil {
-		httputil.WriteError(w, http.StatusNotFound, "대상을 찾을 수 없습니다.")
-		return
-	}
-
-	var pwHash string
-	if strings.TrimSpace(req.Password) != "" {
-		pwHash, err = auth.HashPassword(req.Password)
+		rows, err := h.db.Query(
+			`SELECT token, root_id, rel_path, is_dir, password_hash, allow_download, expires_at, created_at
+			 FROM share_links
+			 WHERE expires_at > ?
+			 ORDER BY created_at DESC`,
+			now,
+		)
 		if err != nil {
-			httputil.WriteError(w, http.StatusInternalServerError, "비밀번호 해싱 실패")
+			httputil.WriteError(w, http.StatusInternalServerError, "공유 링크 목록을 불러오지 못했습니다.")
 			return
 		}
-	}
+		defer func() { _ = rows.Close() }()
 
-	token, err := generateShareToken()
-	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, "토큰 생성 실패")
-		return
-	}
-	now := time.Now()
-	expiresAt := now.Add(time.Duration(req.ExpiresHours) * time.Hour).Unix()
-	isDirInt := 0
-	if st.IsDir() {
-		isDirInt = 1
-	}
-	allowDlInt := 0
-	if req.AllowDownload {
-		allowDlInt = 1
-	}
+		items := make([]ShareItem, 0)
+		for rows.Next() {
+			var it ShareItem
+			var isDirInt, allowDlInt int
+			var pwHash string
+			if err := rows.Scan(&it.Token, &it.RootID, &it.RelPath, &isDirInt, &pwHash, &allowDlInt, &it.ExpiresAt, &it.CreatedAt); err != nil {
+				continue
+			}
+			if !h.canReadRoot(r, it.RootID, accessTier) {
+				continue
+			}
+			it.IsDir = isDirInt == 1
+			it.HasPassword = pwHash != ""
+			it.AllowDownload = allowDlInt == 1
+			it.Name = filepath.Base(it.RelPath)
+			if it.RelPath == "" || it.Name == "." {
+				it.Name = it.RootID
+			}
+			items = append(items, it)
+		}
 
-	_, err = h.db.Exec(
-		`INSERT INTO share_links (token, root_id, rel_path, is_dir, password_hash, allow_download, expires_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		token, req.RootID, cleanRel, isDirInt, pwHash, allowDlInt, expiresAt, now.Unix(),
-	)
-	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, "공유 링크 저장 실패")
-		return
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{
+			"shares":        items,
+			"publicBaseUrl": h.publicBaseURL,
+		})
 	}
-
-	httputil.WriteJSON(w, http.StatusCreated, map[string]any{
-		"share": ShareItem{
-			Token:         token,
-			RootID:        req.RootID,
-			RelPath:       cleanRel,
-			Name:          st.Name(),
-			IsDir:         st.IsDir(),
-			HasPassword:   pwHash != "",
-			AllowDownload: req.AllowDownload,
-			ExpiresAt:     expiresAt,
-			CreatedAt:     now.Unix(),
-		},
-		"publicBaseUrl": h.publicBaseURL,
-	})
 }
 
-func (h *Handler) handleDeleteShare(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	_, _ = h.db.Exec(`DELETE FROM share_links WHERE token = ?`, token)
-	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+func (h *Handler) handleCreateShare(accessTier string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			RootID        string `json:"rootId"`
+			RelPath       string `json:"relPath"`
+			Password      string `json:"password"`
+			ExpiresHours  int    `json:"expiresHours"`
+			AllowDownload bool   `json:"allowDownload"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
+			return
+		}
+		if req.ExpiresHours <= 0 || req.ExpiresHours > 24*90 {
+			req.ExpiresHours = 24
+		}
+		if !h.canReadRoot(r, req.RootID, accessTier) {
+			httputil.WriteError(w, http.StatusForbidden, "이 공유 폴더에 접근할 권한이 없습니다.")
+			return
+		}
+
+		realPath, cleanRel, err := h.jail.ResolveExistingForTier(req.RootID, req.RelPath, accessTier)
+		if err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		st, err := os.Stat(realPath)
+		if err != nil {
+			httputil.WriteError(w, http.StatusNotFound, "대상을 찾을 수 없습니다.")
+			return
+		}
+
+		var pwHash string
+		if strings.TrimSpace(req.Password) != "" {
+			pwHash, err = auth.HashPassword(req.Password)
+			if err != nil {
+				httputil.WriteError(w, http.StatusInternalServerError, "비밀번호 해싱 실패")
+				return
+			}
+		}
+
+		token, err := generateShareToken()
+		if err != nil {
+			httputil.WriteError(w, http.StatusInternalServerError, "토큰 생성 실패")
+			return
+		}
+		now := time.Now()
+		expiresAt := now.Add(time.Duration(req.ExpiresHours) * time.Hour).Unix()
+		isDirInt := 0
+		if st.IsDir() {
+			isDirInt = 1
+		}
+		allowDlInt := 0
+		if req.AllowDownload {
+			allowDlInt = 1
+		}
+
+		_, err = h.db.Exec(
+			`INSERT INTO share_links (token, root_id, rel_path, is_dir, password_hash, allow_download, expires_at, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			token, req.RootID, cleanRel, isDirInt, pwHash, allowDlInt, expiresAt, now.Unix(),
+		)
+		if err != nil {
+			httputil.WriteError(w, http.StatusInternalServerError, "공유 링크 저장 실패")
+			return
+		}
+
+		httputil.WriteJSON(w, http.StatusCreated, map[string]any{
+			"share": ShareItem{
+				Token:         token,
+				RootID:        req.RootID,
+				RelPath:       cleanRel,
+				Name:          st.Name(),
+				IsDir:         st.IsDir(),
+				HasPassword:   pwHash != "",
+				AllowDownload: req.AllowDownload,
+				ExpiresAt:     expiresAt,
+				CreatedAt:     now.Unix(),
+			},
+			"publicBaseUrl": h.publicBaseURL,
+		})
+	}
+}
+
+func (h *Handler) handleDeleteShare(accessTier string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := chi.URLParam(r, "token")
+		var rootID string
+		if err := h.db.QueryRow(`SELECT root_id FROM share_links WHERE token = ?`, token).Scan(&rootID); err == nil {
+			if !h.canReadRoot(r, rootID, accessTier) {
+				httputil.WriteError(w, http.StatusForbidden, "이 공유 링크를 삭제할 권한이 없습니다.")
+				return
+			}
+		}
+		_, _ = h.db.Exec(`DELETE FROM share_links WHERE token = ?`, token)
+		httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}
 }
 
 type shareRecord struct {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"runtime/metrics"
 	"strings"
 	"sync"
 	"time"
@@ -145,6 +146,15 @@ func round1(v float64) float64 {
 	return math.Round(v*10) / 10
 }
 
+func readHeapAllocBytes() uint64 {
+	samples := [1]metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	metrics.Read(samples[:])
+	if samples[0].Value.Kind() == metrics.KindUint64 {
+		return samples[0].Value.Uint64()
+	}
+	return 0
+}
+
 func (s *Service) collectSample() {
 	now := time.Now()
 	m := HostMetrics{
@@ -154,11 +164,8 @@ func (s *Service) collectSample() {
 		CPUCores:         runtime.NumCPU(),
 		AppUptimeSeconds: int64(now.Sub(s.started).Seconds()),
 		Goroutines:       runtime.NumGoroutine(),
+		AppMemoryBytes:   readHeapAllocBytes(),
 	}
-
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	m.AppMemoryBytes = ms.Alloc
 
 	if hInfo, err := host.Info(); err == nil {
 		m.Hostname = hInfo.Hostname
@@ -166,17 +173,20 @@ func (s *Service) collectSample() {
 		m.UptimeSeconds = hInfo.Uptime
 	}
 
-	if pcts, err := cpu.Percent(0, false); err == nil && len(pcts) > 0 {
-		m.CPUTotalPercent = round1(pcts[0])
-	}
 	if perCore, err := cpu.Percent(0, true); err == nil && len(perCore) > 0 {
 		rounded := make([]float64, len(perCore))
+		var sum float64
 		for i, v := range perCore {
 			rounded[i] = round1(v)
+			sum += v
 		}
 		m.CPUPerCore = rounded
+		m.CPUTotalPercent = round1(sum / float64(len(perCore)))
 	} else {
 		m.CPUPerCore = make([]float64, 0)
+		if pcts, err := cpu.Percent(0, false); err == nil && len(pcts) > 0 {
+			m.CPUTotalPercent = round1(pcts[0])
+		}
 	}
 
 	if vm, err := mem.VirtualMemory(); err == nil {

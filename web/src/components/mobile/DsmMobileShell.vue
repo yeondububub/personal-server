@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import {
   Activity,
   ArrowLeft,
@@ -30,20 +30,21 @@ import { formatBytes } from '../../utils/format'
 import DsmAppIcon from '../desktop/DsmAppIcon.vue'
 import DsmConfirmModal from '../desktop/DsmConfirmModal.vue'
 import FileStationApp from '../../apps/file-station/FileStationApp.vue'
-import VideoPlayerApp from '../../apps/video-player/VideoPlayerApp.vue'
-import AudioPlayerApp from '../../apps/audio-player/AudioPlayerApp.vue'
-import ImageViewerApp from '../../apps/image-viewer/ImageViewerApp.vue'
-import PdfViewerApp from '../../apps/pdf-viewer/PdfViewerApp.vue'
-import CodeEditorApp from '../../apps/code-editor/CodeEditorApp.vue'
-import MonitorApp from '../../apps/monitor/MonitorApp.vue'
-import StorageManagerApp from '../../apps/storage-manager/StorageManagerApp.vue'
-import LogCenterApp from '../../apps/log-center/LogCenterApp.vue'
-import ShareManagerApp from '../../apps/shares/ShareManagerApp.vue'
-import SettingsApp from '../../apps/settings/SettingsApp.vue'
-import MountManagerApp from '../../apps/mount-manager/MountManagerApp.vue'
-import DockerManagerApp from '../../apps/docker-manager/DockerManagerApp.vue'
-import WargameRunnerApp from '../../apps/wargame/WargameRunnerApp.vue'
-import WebTerminalApp from '../../apps/terminal/WebTerminalApp.vue'
+
+const VideoPlayerApp = defineAsyncComponent(() => import('../../apps/video-player/VideoPlayerApp.vue'))
+const AudioPlayerApp = defineAsyncComponent(() => import('../../apps/audio-player/AudioPlayerApp.vue'))
+const ImageViewerApp = defineAsyncComponent(() => import('../../apps/image-viewer/ImageViewerApp.vue'))
+const PdfViewerApp = defineAsyncComponent(() => import('../../apps/pdf-viewer/PdfViewerApp.vue'))
+const CodeEditorApp = defineAsyncComponent(() => import('../../apps/code-editor/CodeEditorApp.vue'))
+const MonitorApp = defineAsyncComponent(() => import('../../apps/monitor/MonitorApp.vue'))
+const StorageManagerApp = defineAsyncComponent(() => import('../../apps/storage-manager/StorageManagerApp.vue'))
+const LogCenterApp = defineAsyncComponent(() => import('../../apps/log-center/LogCenterApp.vue'))
+const ShareManagerApp = defineAsyncComponent(() => import('../../apps/shares/ShareManagerApp.vue'))
+const SettingsApp = defineAsyncComponent(() => import('../../apps/settings/SettingsApp.vue'))
+const MountManagerApp = defineAsyncComponent(() => import('../../apps/mount-manager/MountManagerApp.vue'))
+const DockerManagerApp = defineAsyncComponent(() => import('../../apps/docker-manager/DockerManagerApp.vue'))
+const WargameRunnerApp = defineAsyncComponent(() => import('../../apps/wargame/WargameRunnerApp.vue'))
+const WebTerminalApp = defineAsyncComponent(() => import('../../apps/terminal/WebTerminalApp.vue'))
 
 type MobileTab = 'files' | 'monitor' | 'apps' | 'settings'
 
@@ -79,6 +80,7 @@ const availableApps = computed(() =>
       a.id !== 'file-station' &&
       a.id !== 'monitor' &&
       a.id !== 'settings' &&
+      (!a.requiresAdmin || authStore.isAdmin) &&
       (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
   ),
 )
@@ -194,6 +196,7 @@ function switchToDesktopMode(): void {
 onMounted(() => {
   void refreshNotifications()
   notifTimer = setInterval(() => {
+    if (document.hidden) return
     void refreshNotifications()
   }, 30000)
 })

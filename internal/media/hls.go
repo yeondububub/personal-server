@@ -39,6 +39,9 @@ const (
 var (
 	hlsSegmentPattern = regexp.MustCompile(`^seg_\d{4}\.ts$`)
 	hexIDPattern      = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
+
+	probeCacheMu sync.RWMutex
+	probeCache   = make(map[string]ProbeResult)
 )
 
 type ProbeResult struct {
@@ -68,6 +71,17 @@ func DecidePlaybackMode(ext, videoCodec, audioCodec string, ffmpegAvailable bool
 }
 
 func ProbeMedia(ctx context.Context, realPath string) ProbeResult {
+	var cacheKey string
+	if st, statErr := os.Stat(realPath); statErr == nil && !st.IsDir() {
+		cacheKey = fmt.Sprintf("%s|%d|%d", realPath, st.Size(), st.ModTime().UnixNano())
+		probeCacheMu.RLock()
+		cached, ok := probeCache[cacheKey]
+		probeCacheMu.RUnlock()
+		if ok {
+			return cached
+		}
+	}
+
 	_, lookErr := exec.LookPath("ffmpeg")
 	ffmpegAvailable := lookErr == nil
 	var videoCodec, audioCodec string
@@ -118,13 +132,22 @@ func ProbeMedia(ctx context.Context, realPath string) ProbeResult {
 		}
 	}
 
-	return ProbeResult{
+	res := ProbeResult{
 		PlaybackMode:    DecidePlaybackMode(filepath.Ext(realPath), videoCodec, audioCodec, ffmpegAvailable),
 		VideoCodec:      videoCodec,
 		AudioCodec:      audioCodec,
 		FFmpegAvailable: ffmpegAvailable,
 		DurationSec:     durationSec,
 	}
+	if cacheKey != "" {
+		probeCacheMu.Lock()
+		if len(probeCache) >= 256 {
+			probeCache = make(map[string]ProbeResult)
+		}
+		probeCache[cacheKey] = res
+		probeCacheMu.Unlock()
+	}
+	return res
 }
 
 func IsValidSessionID(id string) bool {
@@ -190,7 +213,7 @@ func buildFFmpegHLSArgsMode(inputPath, outDir, vaapiDevice string, hybridVAAPI, 
 			"-f", "hls",
 			"-hls_time", "4",
 			"-hls_list_size", "0",
-			"-hls_flags", "independent_segments",
+			"-hls_flags", "independent_segments+temp_file",
 			"-hls_segment_filename", segPattern,
 			playlistPath,
 		)
@@ -216,7 +239,7 @@ func buildFFmpegHLSArgsMode(inputPath, outDir, vaapiDevice string, hybridVAAPI, 
 			"-f", "hls",
 			"-hls_time", "4",
 			"-hls_list_size", "0",
-			"-hls_flags", "independent_segments",
+			"-hls_flags", "independent_segments+temp_file",
 			"-hls_segment_filename", segPattern,
 			playlistPath,
 		)
@@ -241,7 +264,7 @@ func buildFFmpegHLSArgsMode(inputPath, outDir, vaapiDevice string, hybridVAAPI, 
 			"-f", "hls",
 			"-hls_time", "4",
 			"-hls_list_size", "0",
-			"-hls_flags", "independent_segments",
+			"-hls_flags", "independent_segments+temp_file",
 			"-hls_segment_filename", segPattern,
 			playlistPath,
 		)
@@ -582,6 +605,9 @@ func (h *Handler) handleHLSStart(accessTier string) http.HandlerFunc {
 			httputil.WriteError(w, http.StatusBadRequest, "잘못된 요청입니다.")
 			return
 		}
+		if !h.requireRead(w, r, req.RootID) {
+			return
+		}
 		realPath, _, err := h.jail.ResolveExistingForTier(req.RootID, req.RelPath, accessTier)
 		if err != nil {
 			httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -654,6 +680,19 @@ func (h *Handler) handleHLSFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if file == "index.m3u8" {
+		rawPlaylist, readErr := os.ReadFile(targetPath)
+		if readErr != nil {
+			httputil.WriteError(w, http.StatusNotFound, "HLS 플레이리스트를 읽을 수 없습니다.")
+			return
+		}
+		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(rawPlaylist)
+		return
+	}
+
 	f, err := os.Open(targetPath)
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, "HLS 세그먼트를 찾을 수 없습니다.")
@@ -667,12 +706,8 @@ func (h *Handler) handleHLSFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Cache-Control", "no-cache")
-	if file == "index.m3u8" {
-		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-	} else {
-		w.Header().Set("Content-Type", "video/mp2t")
-	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("Content-Type", "video/mp2t")
 	http.ServeContent(w, r, file, st.ModTime(), f)
 }
 
