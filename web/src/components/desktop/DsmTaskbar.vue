@@ -332,7 +332,7 @@ async function handlePasswordSave(): Promise<void> {
 
 <template>
   <!-- Official Synology DSM 7 Split Floating Top Taskbar -->
-  <div class="pointer-events-none fixed top-0 right-0 left-0 z-[100] flex h-[41px] items-start justify-between select-none">
+  <div class="pointer-events-none fixed top-0 right-0 left-0 z-[1000] flex h-[41px] items-start justify-between select-none">
     <!-- Left Dock: (1) Show Desktop | (2) Main Menu | (3) Open App Icons -->
     <div
       class="pointer-events-auto flex h-[41px] max-w-[64vw] items-center overflow-hidden rounded-br-[5px] border-r border-b border-white/12 bg-[#232b36]/86 text-white shadow-[0_4px_18px_rgba(0,0,0,0.34)] backdrop-blur-md"

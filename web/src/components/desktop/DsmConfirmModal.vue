@@ -29,7 +29,7 @@ onUnmounted(() => {
   <Teleport to="body">
     <div
       v-if="confirmStore.current"
-      class="fixed inset-0 z-[300] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+      class="fixed inset-0 z-[1400] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
       @click.self="confirmStore.cancel()"
     >
       <div class="w-full max-w-sm overflow-hidden rounded-[6px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-2xl">

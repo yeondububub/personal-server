@@ -547,7 +547,7 @@ const txSparkline = computed<string>(() =>
 
       <div
         v-if="toastMessage"
-        class="fixed bottom-5 left-1/2 z-[150] -translate-x-1/2 rounded-[5px] border border-white/15 bg-[#232b36]/92 px-4 py-2 text-[12px] font-medium text-white shadow-xl backdrop-blur-md"
+        class="fixed bottom-5 left-1/2 z-[1100] -translate-x-1/2 rounded-[5px] border border-white/15 bg-[#232b36]/92 px-4 py-2 text-[12px] font-medium text-white shadow-xl backdrop-blur-md"
       >
         {{ toastMessage }}
       </div>

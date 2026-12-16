@@ -2432,7 +2432,7 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
     <Teleport to="body">
       <div
         v-if="contextMenu.open && uiStore.isMobileLayout"
-        class="fixed inset-0 z-[249] bg-black/40"
+        class="fixed inset-0 z-[1200] bg-black/40"
         @click="closePopups"
       />
       <div
@@ -2440,8 +2440,8 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
         ref="contextMenuRef"
         :class="
           uiStore.isMobileLayout
-            ? 'fixed inset-x-0 bottom-0 z-[250] max-h-[78vh] overflow-y-auto rounded-t-2xl border-t border-[#c6ced9] bg-white py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-[14px] text-[#1f2937] shadow-2xl [&_button]:px-4 [&_button]:py-2.5'
-            : 'fixed z-[250] max-h-[calc(100vh-16px)] w-48 overflow-y-auto rounded-[4px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_10px_28px_rgba(0,0,0,0.22)]'
+            ? 'fixed inset-x-0 bottom-0 z-[1210] max-h-[78vh] overflow-y-auto rounded-t-2xl border-t border-[#c6ced9] bg-white py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-[14px] text-[#1f2937] shadow-2xl [&_button]:px-4 [&_button]:py-2.5'
+            : 'fixed z-[1210] max-h-[calc(100vh-16px)] w-48 overflow-y-auto rounded-[4px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_10px_28px_rgba(0,0,0,0.22)]'
         "
         :style="uiStore.isMobileLayout ? undefined : { left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
         @click.stop
@@ -2652,7 +2652,7 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
     <Teleport to="body">
       <div
         v-if="dialog.kind !== 'none'"
-        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        class="fixed inset-0 z-[1300] flex items-center justify-center bg-black/40 p-4"
         @click.self="dialog = { kind: 'none' }"
       >
       <form
@@ -2723,7 +2723,7 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
     <Teleport to="body">
       <div
         v-if="propModalOpen"
-        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        class="fixed inset-0 z-[1300] flex items-center justify-center bg-black/40 p-4"
         @click.self="propModalOpen = false"
       >
         <div class="flex max-h-[calc(100vh-32px)] w-full max-w-md flex-col overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
@@ -2822,7 +2822,7 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
     <Teleport to="body">
       <div
         v-if="moveModalOpen"
-        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        class="fixed inset-0 z-[1300] flex items-center justify-center bg-black/40 p-4"
         @click.self="moveModalOpen = false"
       >
         <div class="flex max-h-[calc(100vh-32px)] w-full max-w-lg flex-col overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">
@@ -2951,7 +2951,7 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
     <Teleport to="body">
       <div
         v-if="convertTarget"
-        class="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 p-4"
+        class="fixed inset-0 z-[1300] flex items-center justify-center bg-black/40 p-4"
         @click.self="convertTarget = null"
       >
       <div class="w-full max-w-md overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white text-[#333f4d] shadow-xl">

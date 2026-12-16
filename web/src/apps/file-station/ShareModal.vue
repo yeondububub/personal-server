@@ -97,7 +97,7 @@ onMounted(() => {
 <template>
   <Teleport to="body">
     <div
-      class="fixed inset-0 z-[260] flex items-center justify-center bg-black/45 p-4"
+      class="fixed inset-0 z-[1300] flex items-center justify-center bg-black/45 p-4"
       @click.self="emit('close')"
   >
     <div class="w-full max-w-lg overflow-hidden rounded-[6px] border border-[#cbd5e1] bg-white text-[#1e293b] shadow-xl">

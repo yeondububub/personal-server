@@ -215,10 +215,27 @@ export interface WindowInstance {
   zIndex: number
 }
 
+const WINDOW_BASE_Z_INDEX = 20
+
 export const useDesktopStore = defineStore('desktop', () => {
   const windows = ref<WindowInstance[]>([])
-  const nextZIndex = ref(20)
   const counter = ref(1)
+
+  function normalizeWindowZIndices(topWindowId?: string): void {
+    const ordered = [...windows.value].sort((a, b) => a.zIndex - b.zIndex)
+    if (topWindowId) {
+      const idx = ordered.findIndex((w) => w.id === topWindowId)
+      if (idx !== -1) {
+        const [target] = ordered.splice(idx, 1)
+        if (target) {
+          ordered.push(target)
+        }
+      }
+    }
+    ordered.forEach((w, index) => {
+      w.zIndex = WINDOW_BASE_Z_INDEX + index
+    })
+  }
 
   const activeWindowId = computed<string | null>(() => {
     let top: WindowInstance | null = null
@@ -239,9 +256,9 @@ export const useDesktopStore = defineStore('desktop', () => {
   function focusWindow(windowId: string): void {
     const win = windows.value.find((w) => w.id === windowId)
     if (!win) return
+    if (!win.minimized && activeWindowId.value === windowId) return
     win.minimized = false
-    nextZIndex.value += 1
-    win.zIndex = nextZIndex.value
+    normalizeWindowZIndices(windowId)
   }
 
   function openWindow(params: { readonly title?: string; readonly payload: WindowPayload }): string {
@@ -318,7 +335,6 @@ export const useDesktopStore = defineStore('desktop', () => {
     const x = Math.max(16, Math.min(96 + offset, window.innerWidth - width - 16))
     const y = Math.max(44, Math.min(56 + offset, window.innerHeight - height - 20))
 
-    nextZIndex.value += 1
     const id = `win-${counter.value++}`
     windows.value.push({
       id,
@@ -331,13 +347,15 @@ export const useDesktopStore = defineStore('desktop', () => {
       height,
       minimized: false,
       maximized: false,
-      zIndex: nextZIndex.value,
+      zIndex: WINDOW_BASE_Z_INDEX + windows.value.length,
     })
+    normalizeWindowZIndices(id)
     return id
   }
 
   function closeWindow(windowId: string): void {
     windows.value = windows.value.filter((w) => w.id !== windowId)
+    normalizeWindowZIndices()
   }
 
   function toggleMinimize(windowId: string): void {

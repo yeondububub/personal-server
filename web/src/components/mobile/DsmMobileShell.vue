@@ -445,7 +445,7 @@ onUnmounted(() => {
     <Teleport to="body">
       <div
         v-if="drawerKind !== 'none'"
-        class="fixed inset-0 z-[270] flex flex-col justify-end bg-black/45"
+        class="fixed inset-0 z-[1350] flex flex-col justify-end bg-black/45"
         @click.self="drawerKind = 'none'"
       >
         <!-- Uploads & Background Tasks Sheet -->
