@@ -27,6 +27,8 @@ import {
   ArrowUpDown,
   ClipboardPaste,
   Copy,
+  Eye,
+  EyeOff,
   FolderInput,
   FolderOpen,
   Info,
@@ -89,6 +91,8 @@ interface ContextMenuState {
   readonly mode: 'entry' | 'blank'
 }
 
+const HIDDEN_FILES_STORAGE_KEY = 'ps_file_station_show_hidden'
+
 const containerRef = ref<HTMLElement | null>(null)
 const roots = ref<readonly MountRoot[]>([])
 const currentRootId = ref('')
@@ -100,6 +104,9 @@ const lastSelectedRelPath = ref<string | null>(null)
 const searchQuery = ref('')
 const sortField = ref<SortField>('name')
 const sortDir = ref<SortDir>('asc')
+const showHiddenFiles = ref<boolean>(
+  typeof window !== 'undefined' && window.localStorage.getItem(HIDDEN_FILES_STORAGE_KEY) === 'true',
+)
 const downloadingZip = ref(false)
 const loading = ref(false)
 const errorMessage = ref('')
@@ -280,12 +287,45 @@ function fileTypeLabel(entry: FileEntry): string {
   }
 }
 
+function isHiddenEntry(entry: FileEntry): boolean {
+  return entry.name.startsWith('.') || entry.relPath.split('/').some((seg) => seg.startsWith('.'))
+}
+
+function visibleSubfolders(rootId: string): readonly FileEntry[] {
+  const subs = rootSubfolders.value[rootId] ?? []
+  return showHiddenFiles.value ? subs : subs.filter((sub) => !sub.name.startsWith('.'))
+}
+
+function toggleHiddenFiles(): void {
+  const next = !showHiddenFiles.value
+  showHiddenFiles.value = next
+  try {
+    window.localStorage.setItem(HIDDEN_FILES_STORAGE_KEY, next ? 'true' : 'false')
+  } catch {
+    // Ignore storage quota errors
+  }
+  if (!next) {
+    const baseList = advSearchActive.value ? advSearchEntries.value : entries.value
+    const hiddenSet = new Set(baseList.filter(isHiddenEntry).map((e) => e.relPath))
+    if (hiddenSet.size > 0) {
+      selectedPaths.value = selectedPaths.value.filter((p) => !hiddenSet.has(p))
+    }
+  }
+  openMenu.value = 'none'
+}
+
 const visibleEntries = computed<readonly FileEntry[]>(() => {
   const baseList = advSearchActive.value ? advSearchEntries.value : entries.value
   const q = searchQuery.value.trim().toLowerCase()
-  const filtered = q
-    ? baseList.filter((entry) => entry.name.toLowerCase().includes(q))
-    : baseList.slice()
+  const filtered = baseList.filter((entry) => {
+    if (!showHiddenFiles.value && isHiddenEntry(entry)) {
+      return false
+    }
+    if (q && !entry.name.toLowerCase().includes(q)) {
+      return false
+    }
+    return true
+  })
 
   const dirMul = sortDir.value === 'asc' ? 1 : -1
   return filtered.slice().sort((a, b) => {
@@ -510,7 +550,11 @@ async function loadMoveDestFolders(rootId: string, relPath: string): Promise<voi
         .map((item) => `${moveSourceRootId.value}:${item.relPath}`),
     )
     moveDestFolders.value = res.entries.filter(
-      (e) => e.isDir && e.name !== '#recycle' && !movingDirSet.has(`${rootId}:${e.relPath}`),
+      (e) =>
+        e.isDir &&
+        e.name !== '#recycle' &&
+        (showHiddenFiles.value || !e.name.startsWith('.')) &&
+        !movingDirSet.has(`${rootId}:${e.relPath}`),
     )
   } catch (err) {
     moveDestFolders.value = []
@@ -964,6 +1008,11 @@ function handleKeydown(ev: KeyboardEvent): void {
   }
 
   const mod = ev.metaKey || ev.ctrlKey
+  if (mod && ev.shiftKey && (ev.key === '.' || ev.key === '>' || ev.code === 'Period')) {
+    ev.preventDefault()
+    toggleHiddenFiles()
+    return
+  }
   if (mod && ev.key.toLowerCase() === 'a') {
     ev.preventDefault()
     selectedPaths.value = visibleEntries.value.map((e) => e.relPath)
@@ -1655,17 +1704,18 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
             </div>
 
             <!-- Expanded Child Subfolders -->
-            <div v-if="expandedRoots[root.id] && (rootSubfolders[root.id]?.length ?? 0) > 0" class="mt-0.5 space-y-0.5 pl-5">
+            <div v-if="expandedRoots[root.id] && visibleSubfolders(root.id).length > 0" class="mt-0.5 space-y-0.5 pl-5">
               <button
-                v-for="sub in rootSubfolders[root.id]"
+                v-for="sub in visibleSubfolders(root.id)"
                 :key="sub.relPath"
                 type="button"
                 class="flex w-full cursor-pointer items-center gap-1.5 rounded-[4px] px-2 py-1.5 text-left text-[12px] transition-colors"
-                :class="
+                :class="[
                   currentRootId === root.id && (currentRelPath === sub.relPath || currentRelPath.startsWith(`${sub.relPath}/`))
                     ? 'bg-[#e7f3ff] font-medium text-[#1f2937]'
-                    : 'text-[#4b5563] hover:bg-[#f4f7fa]'
-                "
+                    : 'text-[#4b5563] hover:bg-[#f4f7fa]',
+                  sub.name.startsWith('.') ? 'opacity-65' : '',
+                ]"
                 @click="loadDirectory(root.id, sub.relPath)"
               >
                 <ChevronRight class="h-3 w-3 shrink-0 text-[#94a3b8]" />
@@ -2095,6 +2145,16 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
               <button
                 type="button"
                 class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="toggleHiddenFiles"
+              >
+                <Eye v-if="showHiddenFiles" class="h-3.5 w-3.5 text-[#0086e5]" />
+                <EyeOff v-else class="h-3.5 w-3.5 text-[#7f8c9a]" />
+                <span>{{ showHiddenFiles ? '숨김 파일 숨기기' : '숨김 파일 표시' }}</span>
+              </button>
+              <div class="my-1 border-t border-[#eef2f6]" />
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
                 @click="openShareManager"
               >
                 <Link2 class="h-3.5 w-3.5 text-[#0ea5a0]" />
@@ -2126,15 +2186,31 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
           </span>
         </div>
 
-        <!-- Right Sort Direction Toggle -->
-        <button
-          type="button"
-          class="flex h-[29px] w-8 shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-[#eef2f6] text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937]"
-          title="정렬 방향 전환"
-          @click="sortDir = sortDir === 'asc' ? 'desc' : 'asc'"
-        >
-          <ArrowUpDown class="h-3.5 w-3.5" />
-        </button>
+        <!-- Right View & Sort Controls -->
+        <div class="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            class="flex h-[29px] w-8 shrink-0 cursor-pointer items-center justify-center rounded-[4px] transition-colors"
+            :class="
+              showHiddenFiles
+                ? 'bg-[#e7f3ff] text-[#0086e5] ring-1 ring-inset ring-[#b6dcfb] hover:bg-[#dbeafe]'
+                : 'bg-[#eef2f6] text-[#5a6776] hover:bg-[#e2e8f0] hover:text-[#1f2937]'
+            "
+            :title="showHiddenFiles ? '숨김 파일 숨기기 (Cmd/Ctrl+Shift+.)' : '숨김 파일 표시 (Cmd/Ctrl+Shift+.)'"
+            @click="toggleHiddenFiles"
+          >
+            <Eye v-if="showHiddenFiles" class="h-3.5 w-3.5" />
+            <EyeOff v-else class="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            class="flex h-[29px] w-8 shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-[#eef2f6] text-[#5a6776] transition-colors hover:bg-[#e2e8f0] hover:text-[#1f2937]"
+            title="정렬 방향 전환"
+            @click="sortDir = sortDir === 'asc' ? 'desc' : 'asc'"
+          >
+            <ArrowUpDown class="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       <!-- Advanced Search Active Banner -->
@@ -2292,7 +2368,7 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                 />
               </td>
               <td class="px-2.5 sm:px-3">
-                <div class="flex min-w-0 items-center gap-2.5">
+                <div class="flex min-w-0 items-center gap-2.5" :class="entry.name.startsWith('.') ? 'opacity-65' : ''">
                   <component
                     :is="iconForKind(entry.kind)"
                     class="shrink-0"

@@ -168,7 +168,7 @@ const currentTime = ref(0)
 const duration = ref(0)
 const hlsOffsetSec = ref(0)
 const probedDurationSec = ref(0)
-const bufferedRanges = ref<readonly { readonly startPct: number; readonly widthPct: number }[]>([])
+const bufferedPct = ref(0)
 const volume = ref(1)
 const isMuted = ref(false)
 const playbackRate = ref(1)
@@ -371,47 +371,55 @@ function syncDuration(): void {
 function updateBufferedRanges(): void {
   const el = videoRef.value
   const total = duration.value
-  if (!el || !Number.isFinite(total) || total <= 0 || el.buffered.length === 0) {
-    bufferedRanges.value = []
+  const stateKind = playbackState.value.kind
+  if (
+    !el ||
+    !Number.isFinite(total) ||
+    total <= 0 ||
+    (stateKind !== 'direct' && stateKind !== 'hls-ready') ||
+    el.buffered.length === 0
+  ) {
+    bufferedPct.value = 0
     return
   }
 
   const isHls = mediaInfo.value?.playbackMode === 'hls'
-  let offset = isHls ? hlsOffsetSec.value : 0
-  if (isHls && offset > 15 && el.buffered.start(0) >= offset - 10) {
-    // Guard against streams whose container PTS already includes the seek offset.
-    offset = 0
-  }
+  const offset = isHls ? hlsOffsetSec.value : 0
+  const localNow = Number.isFinite(el.currentTime) ? el.currentTime : 0
 
-  const raw: { start: number; end: number }[] = []
+  const ranges: { start: number; end: number }[] = []
   for (let i = 0; i < el.buffered.length; i += 1) {
-    const start = Math.min(total, Math.max(0, offset + el.buffered.start(i)))
-    const end = Math.min(total, Math.max(start, offset + el.buffered.end(i)))
-    if (end - start < 0.05) continue
-    raw.push({ start, end })
+    const start = el.buffered.start(i)
+    const end = el.buffered.end(i)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < 0.05) continue
+    ranges.push({ start, end })
   }
-  if (raw.length === 0) {
-    bufferedRanges.value = []
+  if (ranges.length === 0) {
+    bufferedPct.value = 0
     return
   }
 
-  raw.sort((a, b) => a.start - b.start)
-  const merged: { start: number; end: number }[] = [raw[0]!]
-  for (let i = 1; i < raw.length; i += 1) {
-    const cur = raw[i]!
+  ranges.sort((a, b) => a.start - b.start)
+  const merged: { start: number; end: number }[] = [ranges[0]!]
+  for (let i = 1; i < ranges.length; i += 1) {
+    const cur = ranges[i]!
     const prev = merged[merged.length - 1]!
-    if (cur.start <= prev.end + 0.35) {
+    if (cur.start <= prev.end + 0.5) {
       prev.end = Math.max(prev.end, cur.end)
     } else {
       merged.push({ start: cur.start, end: cur.end })
     }
   }
 
-  bufferedRanges.value = merged.map((seg) => {
-    const startPct = Math.min(100, Math.max(0, (seg.start / total) * 100))
-    const endPct = Math.min(100, Math.max(startPct, (seg.end / total) * 100))
-    return { startPct, widthPct: endPct - startPct }
-  })
+  const activeSeg = merged.find((seg) => seg.start <= localNow + 1.5 && seg.end >= localNow - 0.5)
+  if (!activeSeg) {
+    bufferedPct.value = progressPct.value
+    return
+  }
+
+  const absEnd = Math.min(total, Math.max(currentTime.value, offset + activeSeg.end))
+  const nextPct = Math.min(100, Math.max(progressPct.value, (absEnd / total) * 100))
+  bufferedPct.value = nextPct
 }
 
 function attachDirectPlayback(relPath: string): void {
@@ -546,12 +554,14 @@ async function startHlsAt(relPath: string, startSec: number, gen: number): Promi
   const el = videoRef.value
   if (el) {
     el.pause()
+    el.removeAttribute('src')
+    el.load()
   }
 
   const cleanStart = Math.max(0, Math.floor(startSec))
   hlsOffsetSec.value = cleanStart
   currentTime.value = cleanStart
-  bufferedRanges.value = []
+  bufferedPct.value = 0
   playbackState.value = { kind: 'hls-preparing' }
 
   try {
@@ -624,7 +634,7 @@ async function loadVideo(relPath: string, fileName: string, isSwitch: boolean): 
   duration.value = 0
   hlsOffsetSec.value = 0
   probedDurationSec.value = 0
-  bufferedRanges.value = []
+  bufferedPct.value = 0
   isPlaying.value = false
   isBuffering.value = false
   subtitleTracks.value = []
@@ -1010,6 +1020,7 @@ function applyResume(): void {
 function handleVideoTimeUpdate(): void {
   const el = videoRef.value
   if (!el || isScrubbing.value) return
+  if (playbackState.value.kind !== 'direct' && playbackState.value.kind !== 'hls-ready') return
   const raw = Number.isFinite(el.currentTime) ? el.currentTime : 0
   const offset = mediaInfo.value?.playbackMode === 'hls' ? hlsOffsetSec.value : 0
   currentTime.value = offset + raw
@@ -1533,10 +1544,9 @@ function handlePlaybackRateSelect(ev: Event): void {
 
             <div class="relative h-1.5 w-full overflow-hidden rounded-full bg-white/20 transition-all group-hover:h-2">
               <div
-                v-for="(seg, idx) in bufferedRanges"
-                :key="idx"
-                class="absolute inset-y-0 bg-white/45 transition-[left,width] duration-150"
-                :style="{ left: `${seg.startPct}%`, width: `${seg.widthPct}%` }"
+                v-if="bufferedPct > 0"
+                class="absolute inset-y-0 left-0 rounded-full bg-white/45"
+                :style="{ width: `${bufferedPct}%` }"
               />
               <div
                 class="absolute inset-y-0 left-0 rounded-full bg-[#0572ec]"
