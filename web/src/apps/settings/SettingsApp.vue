@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  Archive,
+  CalendarClock,
   Check,
   Clock,
   Copy,
@@ -39,6 +41,8 @@ import FirewallPanel from './FirewallPanel.vue'
 import NetworkPanel from './NetworkPanel.vue'
 import ServicesPanel from './ServicesPanel.vue'
 import UsersPanel from './UsersPanel.vue'
+import SchedulerPanel from './SchedulerPanel.vue'
+import BackupPanel from './BackupPanel.vue'
 
 type SettingsSection =
   | 'info'
@@ -46,6 +50,8 @@ type SettingsSection =
   | 'network'
   | 'firewall'
   | 'users'
+  | 'scheduler'
+  | 'backup'
   | 'branding'
   | 'wallpaper'
   | 'clock'
@@ -535,6 +541,36 @@ watch(
           <Users class="h-4 w-4 shrink-0" />
           <span class="truncate">사용자 및 권한</span>
         </button>
+
+        <button
+          v-if="authStore.isAdmin"
+          type="button"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
+          :class="
+            activeSection === 'scheduler'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'scheduler'"
+        >
+          <CalendarClock class="h-4 w-4 shrink-0" />
+          <span class="truncate">작업 스케줄러</span>
+        </button>
+
+        <button
+          v-if="authStore.isAdmin"
+          type="button"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
+          :class="
+            activeSection === 'backup'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'backup'"
+        >
+          <Archive class="h-4 w-4 shrink-0" />
+          <span class="truncate">백업 및 복원</span>
+        </button>
       </nav>
 
       <div v-if="authStore.isAdmin" class="mt-4 mb-1.5 hidden px-2.5 pt-1 text-[11px] font-semibold text-[#7f8c9a] sm:block">개인화 및 표시</div>
@@ -647,6 +683,8 @@ watch(
       <NetworkPanel v-else-if="activeSection === 'network'" />
       <FirewallPanel v-else-if="activeSection === 'firewall'" />
       <UsersPanel v-else-if="activeSection === 'users'" />
+      <SchedulerPanel v-else-if="activeSection === 'scheduler'" />
+      <BackupPanel v-else-if="activeSection === 'backup'" />
 
       <div v-else-if="activeSection === 'info'" class="space-y-4">
         <section class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs">

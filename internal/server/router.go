@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"personal-server/internal/auth"
+	"personal-server/internal/automation"
 	"personal-server/internal/config"
 	"personal-server/internal/docker"
 	"personal-server/internal/files"
@@ -28,6 +29,7 @@ import (
 	"personal-server/internal/sysadmin"
 	"personal-server/internal/terminal"
 	"personal-server/internal/wargame"
+	"personal-server/internal/workspace"
 )
 
 type Dependencies struct {
@@ -47,6 +49,8 @@ type Dependencies struct {
 	Notifications *notifications.Service
 	Logs          *logs.Service
 	SysAdmin      *sysadmin.Service
+	Automation    *automation.Service
+	Workspace     *workspace.Service
 	WebDist       fs.FS
 	Started  time.Time
 }
@@ -81,6 +85,7 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 		api.Get("/auth/me", deps.Auth.HandleMe(accessTier))
 
 		api.Mount("/public/shares", deps.Share.PublicRoutes())
+		api.Mount("/public/requests", deps.Share.PublicRequestRoutes())
 		if deps.Settings != nil {
 			api.Mount("/public/settings", deps.Settings.PublicRoutes())
 		}
@@ -108,6 +113,10 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 			if deps.Notifications != nil {
 				authed.Mount("/notifications", deps.Notifications.Routes())
 			}
+			if deps.Workspace != nil {
+				authed.Mount("/notes", deps.Workspace.NoteRoutes())
+				authed.Mount("/bookmarks", deps.Workspace.BookmarkRoutes(deps.Auth.RequireAdmin))
+			}
 			authed.Mount("/users", deps.Auth.AdminUserRoutes())
 			authed.Group(func(adminOnly chi.Router) {
 				adminOnly.Use(deps.Auth.RequireAdmin)
@@ -122,6 +131,9 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 				}
 				if deps.Media != nil {
 					adminOnly.Mount("/media/cache", deps.Media.AdminCacheRoutes())
+				}
+				if deps.Automation != nil {
+					adminOnly.Mount("/automation", deps.Automation.Routes(accessTier))
 				}
 			})
 			authed.Get("/system/summary", handleSystemSummary(deps, accessTier))

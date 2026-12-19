@@ -6,6 +6,7 @@ import { useUiStore } from './stores/ui'
 import LoginScreen from './components/LoginScreen.vue'
 
 const PublicShareView = defineAsyncComponent(() => import('./components/PublicShareView.vue'))
+const PublicRequestView = defineAsyncComponent(() => import('./components/PublicRequestView.vue'))
 const DsmDesktop = defineAsyncComponent(() => import('./components/desktop/DsmDesktop.vue'))
 const DsmMobileShell = defineAsyncComponent(() => import('./components/mobile/DsmMobileShell.vue'))
 
@@ -20,10 +21,17 @@ const shareToken = computed<string | null>(() => {
   return token.trim() !== '' ? decodeURIComponent(token) : null
 })
 
+const requestToken = computed<string | null>(() => {
+  const path = window.location.pathname
+  if (!path.startsWith('/r/')) return null
+  const token = path.slice(3).split('/')[0] ?? ''
+  return token.trim() !== '' ? decodeURIComponent(token) : null
+})
+
 onMounted(() => {
   uiStore.initViewportListener()
   void settingsStore.loadPublic()
-  if (!shareToken.value) {
+  if (!shareToken.value && !requestToken.value) {
     void authStore.refreshSession()
   }
 })
@@ -31,6 +39,7 @@ onMounted(() => {
 
 <template>
   <PublicShareView v-if="shareToken" :token="shareToken" />
+  <PublicRequestView v-else-if="requestToken" :token="requestToken" />
   <div
     v-else-if="authStore.state.kind === 'loading'"
     class="flex h-full w-full items-center justify-center bg-slate-950 text-slate-300"

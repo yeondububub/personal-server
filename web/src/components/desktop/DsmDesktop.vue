@@ -28,6 +28,8 @@ const LogCenterApp = defineAsyncComponent(() => import('../../apps/log-center/Lo
 const WargameRunnerApp = defineAsyncComponent(() => import('../../apps/wargame/WargameRunnerApp.vue'))
 const WebTerminalApp = defineAsyncComponent(() => import('../../apps/terminal/WebTerminalApp.vue'))
 const ShareManagerApp = defineAsyncComponent(() => import('../../apps/shares/ShareManagerApp.vue'))
+const QuickDropApp = defineAsyncComponent(() => import('../../apps/quick-drop/QuickDropApp.vue'))
+const ServiceHubApp = defineAsyncComponent(() => import('../../apps/service-hub/ServiceHubApp.vue'))
 const SettingsApp = defineAsyncComponent(() => import('../../apps/settings/SettingsApp.vue'))
 
 interface NetPoint {
@@ -152,6 +154,12 @@ function handleLaunchApp(app: DesktopAppDefinition): void {
       return
     case 'shares':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'shares' } })
+      return
+    case 'quick-drop':
+      desktopStore.openWindow({ title: app.title, payload: { kind: 'quick-drop' } })
+      return
+    case 'service-hub':
+      desktopStore.openWindow({ title: app.title, payload: { kind: 'service-hub' } })
       return
     case 'settings':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'settings' } })
@@ -542,6 +550,8 @@ const txSparkline = computed<string>(() =>
           :initial-target="win.payload.initialTarget"
         />
         <ShareManagerApp v-else-if="win.payload.kind === 'shares'" />
+        <QuickDropApp v-else-if="win.payload.kind === 'quick-drop'" />
+        <ServiceHubApp v-else-if="win.payload.kind === 'service-hub'" />
         <SettingsApp v-else-if="win.payload.kind === 'settings'" />
       </DsmWindow>
 

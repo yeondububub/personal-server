@@ -14,6 +14,7 @@ import (
 
 	personalserver "personal-server"
 	"personal-server/internal/auth"
+	"personal-server/internal/automation"
 	"personal-server/internal/config"
 	"personal-server/internal/db"
 	"personal-server/internal/docker"
@@ -30,6 +31,7 @@ import (
 	"personal-server/internal/sysadmin"
 	"personal-server/internal/terminal"
 	"personal-server/internal/wargame"
+	"personal-server/internal/workspace"
 )
 
 func main() {
@@ -85,6 +87,10 @@ func main() {
 	logsSvc := logs.NewService(conn)
 	sysAdminSvc := sysadmin.NewService()
 	sysAdminSvc.SetAuditLogger(logsSvc.RecordFromRequest)
+	automationSvc := automation.NewService(conn, jail)
+	automationSvc.SetAuditLogger(logsSvc.RecordFromRequest)
+	automationSvc.SetNotifier(notifSvc.Add)
+	workspaceSvc := workspace.NewService(conn)
 	filesHandler.SetAuditLogger(logsSvc.RecordFromRequest)
 	permCheck := func(r *http.Request, rootID string) (bool, bool) {
 		u, ok := auth.UserFromContext(r.Context())
@@ -107,6 +113,7 @@ func main() {
 	defer stop()
 	authSvc.StartBackground(sigCtx)
 	shareHandler.StartBackground(sigCtx)
+	automationSvc.StartBackground(sigCtx)
 	wgSvc.StartBackground(sigCtx)
 	filesHandler.StartBackground(sigCtx)
 	mediaHandler.StartBackground(sigCtx)
@@ -129,6 +136,8 @@ func main() {
 		Notifications: notifSvc,
 		Logs:          logsSvc,
 		SysAdmin:      sysAdminSvc,
+		Automation:    automationSvc,
+		Workspace:     workspaceSvc,
 		WebDist:       webFS,
 		Started:  started,
 	}

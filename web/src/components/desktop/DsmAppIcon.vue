@@ -286,6 +286,39 @@ function sizeClass(size: 'xs' | 'sm' | 'md' | 'lg'): string {
       <text x="32" y="39.2" text-anchor="middle" font-size="8.5" font-weight="700" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, sans-serif">PDF</text>
     </svg>
 
+    <!-- Quick Drop: SF Symbols `doc.on.clipboard.fill` -->
+    <svg v-else-if="appId === 'quick-drop'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-quickdrop" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#FFD426" />
+          <stop offset="100%" stop-color="#F59E0B" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-quickdrop)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <rect x="17" y="16" width="30" height="35" rx="5.5" fill="#FFFFFF" />
+      <rect x="24" y="12.5" width="16" height="6.5" rx="3.2" fill="#FFF7D6" stroke="#F59E0B" stroke-width="1.6" />
+      <line x1="23" y1="27" x2="41" y2="27" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round" />
+      <line x1="23" y1="34" x2="41" y2="34" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round" opacity="0.72" />
+      <line x1="23" y1="41" x2="34" y2="41" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round" opacity="0.52" />
+    </svg>
+
+    <!-- Service Hub: SF Symbols `safari.fill` / `square.grid.2x2.fill` -->
+    <svg v-else-if="appId === 'service-hub'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
+      <defs>
+        <linearGradient id="sf-servicehub" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#818CF8" />
+          <stop offset="100%" stop-color="#4F46E5" />
+        </linearGradient>
+      </defs>
+      <rect x="3" y="3" width="58" height="58" rx="14.5" fill="url(#sf-servicehub)" />
+      <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" />
+      <rect x="15" y="15" width="15" height="15" rx="4" fill="#FFFFFF" />
+      <rect x="34" y="15" width="15" height="15" rx="4" fill="rgba(255,255,255,0.72)" />
+      <rect x="15" y="34" width="15" height="15" rx="4" fill="rgba(255,255,255,0.72)" />
+      <rect x="34" y="34" width="15" height="15" rx="4" fill="#FFFFFF" />
+    </svg>
+
     <!-- Share Manager: SF Symbols `link` -->
     <svg v-else-if="appId === 'shares'" viewBox="0 0 64 64" class="h-full w-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.22)]">
       <defs>

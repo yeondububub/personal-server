@@ -70,7 +70,9 @@ func NewHandler(conn *sql.DB, jail *files.Jail, publicBaseURL string, cookieSecu
 }
 
 func (h *Handler) CleanupExpired() {
-	_, _ = h.db.Exec(`DELETE FROM share_links WHERE expires_at <= ?`, time.Now().Unix())
+	now := time.Now().Unix()
+	_, _ = h.db.Exec(`DELETE FROM share_links WHERE expires_at <= ?`, now)
+	_, _ = h.db.Exec(`DELETE FROM file_requests WHERE expires_at <= ?`, now)
 }
 
 func (h *Handler) StartBackground(ctx context.Context) {
@@ -119,6 +121,9 @@ func (h *Handler) AdminRoutesForTier(accessTier string) chi.Router {
 	r.Get("/", h.handleListShares(accessTier))
 	r.Post("/", h.handleCreateShare(accessTier))
 	r.Delete("/{token}", h.handleDeleteShare(accessTier))
+	r.Get("/requests", h.handleListRequests(accessTier))
+	r.Post("/requests", h.handleCreateRequest(accessTier))
+	r.Delete("/requests/{token}", h.handleDeleteRequest(accessTier))
 	return r
 }
 

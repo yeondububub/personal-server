@@ -40,6 +40,8 @@ const MonitorApp = defineAsyncComponent(() => import('../../apps/monitor/Monitor
 const StorageManagerApp = defineAsyncComponent(() => import('../../apps/storage-manager/StorageManagerApp.vue'))
 const LogCenterApp = defineAsyncComponent(() => import('../../apps/log-center/LogCenterApp.vue'))
 const ShareManagerApp = defineAsyncComponent(() => import('../../apps/shares/ShareManagerApp.vue'))
+const QuickDropApp = defineAsyncComponent(() => import('../../apps/quick-drop/QuickDropApp.vue'))
+const ServiceHubApp = defineAsyncComponent(() => import('../../apps/service-hub/ServiceHubApp.vue'))
 const SettingsApp = defineAsyncComponent(() => import('../../apps/settings/SettingsApp.vue'))
 const MountManagerApp = defineAsyncComponent(() => import('../../apps/mount-manager/MountManagerApp.vue'))
 const DockerManagerApp = defineAsyncComponent(() => import('../../apps/docker-manager/DockerManagerApp.vue'))
@@ -134,6 +136,12 @@ function launchMobileApp(app: DesktopAppDefinition): void {
       return
     case 'shares':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'shares' } })
+      return
+    case 'quick-drop':
+      desktopStore.openWindow({ title: app.title, payload: { kind: 'quick-drop' } })
+      return
+    case 'service-hub':
+      desktopStore.openWindow({ title: app.title, payload: { kind: 'service-hub' } })
       return
     case 'mounts':
       desktopStore.openWindow({ title: app.title, payload: { kind: 'mounts' } })
@@ -376,6 +384,8 @@ onUnmounted(() => {
         <StorageManagerApp v-else-if="activeOverlayWindow.payload.kind === 'storage-manager'" />
         <LogCenterApp v-else-if="activeOverlayWindow.payload.kind === 'log-center'" />
         <ShareManagerApp v-else-if="activeOverlayWindow.payload.kind === 'shares'" />
+        <QuickDropApp v-else-if="activeOverlayWindow.payload.kind === 'quick-drop'" />
+        <ServiceHubApp v-else-if="activeOverlayWindow.payload.kind === 'service-hub'" />
         <MountManagerApp v-else-if="activeOverlayWindow.payload.kind === 'mounts'" />
         <DockerManagerApp v-else-if="activeOverlayWindow.payload.kind === 'docker'" />
         <WargameRunnerApp

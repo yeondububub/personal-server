@@ -1,3 +1,15 @@
+import type {
+  BackupJobItem,
+  BackupMode,
+  BackupSnapshotItem,
+  FileRequestItem,
+  PublicRequestState,
+  QuickNoteItem,
+  QuickNoteKind,
+  ScheduledTaskItem,
+  ScheduledTaskKind,
+  ServiceBookmarkItem,
+} from '../types/features'
 import {
   extractErrorMessage,
   isRecord,
@@ -1224,5 +1236,352 @@ export const api = {
     await requestJSON(`/api/media/convert/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
     })
+  },
+
+  // --- File Requests (Upload-only share links) ---
+  async listFileRequests(): Promise<{ readonly requests: readonly FileRequestItem[]; readonly publicBaseUrl: string }> {
+    const raw = await requestJSON('/api/shares/requests')
+    if (!isRecord(raw)) return { requests: [], publicBaseUrl: '' }
+    const list = Array.isArray(raw.requests) ? raw.requests : []
+    const requests: FileRequestItem[] = []
+    for (const item of list) {
+      if (!isRecord(item)) continue
+      requests.push({
+        token: typeof item.token === 'string' ? item.token : '',
+        rootId: typeof item.rootId === 'string' ? item.rootId : '',
+        relPath: typeof item.relPath === 'string' ? item.relPath : '',
+        title: typeof item.title === 'string' ? item.title : '',
+        hasPassword: Boolean(item.hasPassword),
+        maxBytes: typeof item.maxBytes === 'number' ? item.maxBytes : 0,
+        expiresAt: typeof item.expiresAt === 'number' ? item.expiresAt : 0,
+        uploadCount: typeof item.uploadCount === 'number' ? item.uploadCount : 0,
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : 0,
+      })
+    }
+    return {
+      requests,
+      publicBaseUrl: typeof raw.publicBaseUrl === 'string' ? raw.publicBaseUrl : '',
+    }
+  },
+
+  async createFileRequest(params: {
+    readonly rootId: string
+    readonly relPath: string
+    readonly title: string
+    readonly password: string
+    readonly expiresHours: number
+    readonly maxMB: number
+  }): Promise<{ readonly request: FileRequestItem; readonly publicBaseUrl: string }> {
+    const raw = await requestJSON('/api/shares/requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+    if (!isRecord(raw) || !isRecord(raw.request)) {
+      throw new Error('파일 요청 생성 응답이 올바르지 않습니다.')
+    }
+    const r = raw.request
+    return {
+      request: {
+        token: typeof r.token === 'string' ? r.token : '',
+        rootId: typeof r.rootId === 'string' ? r.rootId : '',
+        relPath: typeof r.relPath === 'string' ? r.relPath : '',
+        title: typeof r.title === 'string' ? r.title : '',
+        hasPassword: Boolean(r.hasPassword),
+        maxBytes: typeof r.maxBytes === 'number' ? r.maxBytes : 0,
+        expiresAt: typeof r.expiresAt === 'number' ? r.expiresAt : 0,
+        uploadCount: typeof r.uploadCount === 'number' ? r.uploadCount : 0,
+        createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0,
+      },
+      publicBaseUrl: typeof raw.publicBaseUrl === 'string' ? raw.publicBaseUrl : '',
+    }
+  },
+
+  async deleteFileRequest(token: string): Promise<void> {
+    await requestJSON(`/api/shares/requests/${encodeURIComponent(token)}`, { method: 'DELETE' })
+  },
+
+  async fetchPublicRequest(token: string): Promise<PublicRequestState> {
+    const raw = await requestJSON(`/api/public/requests/${encodeURIComponent(token)}`)
+    if (!isRecord(raw)) throw new Error('응답 형식이 올바르지 않습니다.')
+    const title = typeof raw.title === 'string' ? raw.title : '파일 업로드 요청'
+    const expiresAt = typeof raw.expiresAt === 'number' ? raw.expiresAt : 0
+    if (raw.locked === true) {
+      return { kind: 'locked', token, title, expiresAt }
+    }
+    return {
+      kind: 'unlocked',
+      token,
+      title,
+      maxBytes: typeof raw.maxBytes === 'number' ? raw.maxBytes : 0,
+      expiresAt,
+      uploadCount: typeof raw.uploadCount === 'number' ? raw.uploadCount : 0,
+    }
+  },
+
+  async unlockPublicRequest(params: { readonly token: string; readonly password: string }): Promise<void> {
+    await requestJSON(`/api/public/requests/${encodeURIComponent(params.token)}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: params.password }),
+    })
+  },
+
+  async uploadToPublicRequest(params: {
+    readonly token: string
+    readonly files: readonly File[]
+  }): Promise<readonly string[]> {
+    const fd = new FormData()
+    for (const f of params.files) {
+      fd.append('files', f, f.name)
+    }
+    const raw = await requestJSON(`/api/public/requests/${encodeURIComponent(params.token)}/upload`, {
+      method: 'POST',
+      body: fd,
+    })
+    if (isRecord(raw) && Array.isArray(raw.uploaded)) {
+      return raw.uploaded.filter((x): x is string => typeof x === 'string')
+    }
+    return []
+  },
+
+  // --- Automation: Scheduled Tasks ---
+  async listScheduledTasks(): Promise<readonly ScheduledTaskItem[]> {
+    const raw = await requestJSON('/api/automation/tasks')
+    if (!isRecord(raw) || !Array.isArray(raw.tasks)) return []
+    const out: ScheduledTaskItem[] = []
+    for (const t of raw.tasks) {
+      if (!isRecord(t)) continue
+      const k = t.kind === 'backup' || t.kind === 'shell' ? t.kind : 'recycle_cleanup'
+      out.push({
+        id: typeof t.id === 'number' ? t.id : 0,
+        name: typeof t.name === 'string' ? t.name : '',
+        kind: k,
+        schedule: typeof t.schedule === 'string' ? t.schedule : '',
+        configJson: typeof t.configJson === 'string' ? t.configJson : '{}',
+        enabled: Boolean(t.enabled),
+        lastRunAt: typeof t.lastRunAt === 'number' ? t.lastRunAt : 0,
+        lastStatus: typeof t.lastStatus === 'string' ? t.lastStatus : '',
+        lastOutput: typeof t.lastOutput === 'string' ? t.lastOutput : '',
+        createdAt: typeof t.createdAt === 'number' ? t.createdAt : 0,
+      })
+    }
+    return out
+  },
+
+  async createScheduledTask(params: {
+    readonly name: string
+    readonly kind: ScheduledTaskKind
+    readonly schedule: string
+    readonly config: Record<string, unknown>
+    readonly enabled?: boolean
+  }): Promise<void> {
+    await requestJSON('/api/automation/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async updateScheduledTask(id: number, params: { readonly enabled?: boolean; readonly schedule?: string }): Promise<void> {
+    await requestJSON(`/api/automation/tasks/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async deleteScheduledTask(id: number): Promise<void> {
+    await requestJSON(`/api/automation/tasks/${id}`, { method: 'DELETE' })
+  },
+
+  async runScheduledTask(id: number): Promise<{ readonly ok: boolean; readonly output: string; readonly error: string }> {
+    const raw = await requestJSON(`/api/automation/tasks/${id}/run`, { method: 'POST' })
+    if (!isRecord(raw)) return { ok: false, output: '', error: '응답 오류' }
+    return {
+      ok: Boolean(raw.ok),
+      output: typeof raw.output === 'string' ? raw.output : '',
+      error: typeof raw.error === 'string' ? raw.error : '',
+    }
+  },
+
+  // --- Automation: Backup Jobs & Snapshots ---
+  async listBackupJobs(): Promise<readonly BackupJobItem[]> {
+    const raw = await requestJSON('/api/automation/backups')
+    if (!isRecord(raw) || !Array.isArray(raw.backups)) return []
+    const out: BackupJobItem[] = []
+    for (const b of raw.backups) {
+      if (!isRecord(b)) continue
+      const mode: BackupMode = b.mode === 'mirror' ? 'mirror' : 'archive'
+      out.push({
+        id: typeof b.id === 'number' ? b.id : 0,
+        name: typeof b.name === 'string' ? b.name : '',
+        srcRootId: typeof b.srcRootId === 'string' ? b.srcRootId : '',
+        srcRelPath: typeof b.srcRelPath === 'string' ? b.srcRelPath : '',
+        dstRootId: typeof b.dstRootId === 'string' ? b.dstRootId : '',
+        dstRelPath: typeof b.dstRelPath === 'string' ? b.dstRelPath : '',
+        mode,
+        keepCount: typeof b.keepCount === 'number' ? b.keepCount : 5,
+        lastRunAt: typeof b.lastRunAt === 'number' ? b.lastRunAt : 0,
+        lastStatus: typeof b.lastStatus === 'string' ? b.lastStatus : '',
+        lastError: typeof b.lastError === 'string' ? b.lastError : '',
+        createdAt: typeof b.createdAt === 'number' ? b.createdAt : 0,
+      })
+    }
+    return out
+  },
+
+  async createBackupJob(params: {
+    readonly name: string
+    readonly srcRootId: string
+    readonly srcRelPath: string
+    readonly dstRootId: string
+    readonly dstRelPath: string
+    readonly mode: BackupMode
+    readonly keepCount: number
+  }): Promise<void> {
+    await requestJSON('/api/automation/backups', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async deleteBackupJob(id: number): Promise<void> {
+    await requestJSON(`/api/automation/backups/${id}`, { method: 'DELETE' })
+  },
+
+  async runBackupJob(id: number): Promise<string> {
+    const raw = await requestJSON(`/api/automation/backups/${id}/run`, { method: 'POST' })
+    return isRecord(raw) && typeof raw.summary === 'string' ? raw.summary : '백업 완료'
+  },
+
+  async listBackupSnapshots(id: number): Promise<readonly BackupSnapshotItem[]> {
+    const raw = await requestJSON(`/api/automation/backups/${id}/snapshots`)
+    if (!isRecord(raw) || !Array.isArray(raw.snapshots)) return []
+    const out: BackupSnapshotItem[] = []
+    for (const s of raw.snapshots) {
+      if (!isRecord(s)) continue
+      out.push({
+        name: typeof s.name === 'string' ? s.name : '',
+        size: typeof s.size === 'number' ? s.size : 0,
+        createdAt: typeof s.createdAt === 'number' ? s.createdAt : 0,
+      })
+    }
+    return out
+  },
+
+  async restoreBackupSnapshot(id: number, archiveName: string): Promise<number> {
+    const raw = await requestJSON(`/api/automation/backups/${id}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ archiveName }),
+    })
+    return isRecord(raw) && typeof raw.restoredCount === 'number' ? raw.restoredCount : 0
+  },
+
+  // --- Workspace: Quick Drop Notes & Clipboard ---
+  async listQuickNotes(): Promise<readonly QuickNoteItem[]> {
+    const raw = await requestJSON('/api/notes')
+    if (!isRecord(raw) || !Array.isArray(raw.notes)) return []
+    const out: QuickNoteItem[] = []
+    for (const n of raw.notes) {
+      if (!isRecord(n)) continue
+      const kind: QuickNoteKind = n.kind === 'note' || n.kind === 'link' ? n.kind : 'clip'
+      out.push({
+        id: typeof n.id === 'number' ? n.id : 0,
+        title: typeof n.title === 'string' ? n.title : '',
+        content: typeof n.content === 'string' ? n.content : '',
+        kind,
+        pinned: Boolean(n.pinned),
+        createdAt: typeof n.createdAt === 'number' ? n.createdAt : 0,
+        updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : 0,
+      })
+    }
+    return out
+  },
+
+  async createQuickNote(params: {
+    readonly title: string
+    readonly content: string
+    readonly kind?: QuickNoteKind
+    readonly pinned?: boolean
+  }): Promise<void> {
+    await requestJSON('/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async updateQuickNote(
+    id: number,
+    params: { readonly title?: string; readonly content?: string; readonly kind?: QuickNoteKind; readonly pinned?: boolean },
+  ): Promise<void> {
+    await requestJSON(`/api/notes/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async deleteQuickNote(id: number): Promise<void> {
+    await requestJSON(`/api/notes/${id}`, { method: 'DELETE' })
+  },
+
+  // --- Workspace: External Service Bookmarks ---
+  async listServiceBookmarks(): Promise<readonly ServiceBookmarkItem[]> {
+    const raw = await requestJSON('/api/bookmarks')
+    if (!isRecord(raw) || !Array.isArray(raw.bookmarks)) return []
+    const out: ServiceBookmarkItem[] = []
+    for (const b of raw.bookmarks) {
+      if (!isRecord(b)) continue
+      out.push({
+        id: typeof b.id === 'number' ? b.id : 0,
+        name: typeof b.name === 'string' ? b.name : '',
+        url: typeof b.url === 'string' ? b.url : '',
+        description: typeof b.description === 'string' ? b.description : '',
+        category: typeof b.category === 'string' ? b.category : '일반',
+        iconColor: typeof b.iconColor === 'string' ? b.iconColor : '#0086e5',
+        sortOrder: typeof b.sortOrder === 'number' ? b.sortOrder : 0,
+        createdAt: typeof b.createdAt === 'number' ? b.createdAt : 0,
+      })
+    }
+    return out
+  },
+
+  async createServiceBookmark(params: {
+    readonly name: string
+    readonly url: string
+    readonly description: string
+    readonly category: string
+    readonly iconColor: string
+  }): Promise<void> {
+    await requestJSON('/api/bookmarks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async updateServiceBookmark(
+    id: number,
+    params: {
+      readonly name: string
+      readonly url: string
+      readonly description: string
+      readonly category: string
+      readonly iconColor: string
+    },
+  ): Promise<void> {
+    await requestJSON(`/api/bookmarks/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  },
+
+  async deleteServiceBookmark(id: number): Promise<void> {
+    await requestJSON(`/api/bookmarks/${id}`, { method: 'DELETE' })
   },
 }

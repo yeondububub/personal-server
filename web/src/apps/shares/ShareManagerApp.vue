@@ -9,17 +9,32 @@ import {
   Folder,
   Link2,
   Lock,
+  Plus,
   RefreshCw,
   Search,
   Trash2,
+  Upload,
 } from 'lucide-vue-next'
 import { api } from '../../api/client'
-import type { ShareItem } from '../../types/api'
-import { formatDateTime } from '../../utils/format'
+import type { MountRoot, ShareItem } from '../../types/api'
+import type { FileRequestItem } from '../../types/features'
+import { formatBytes, formatDateTime } from '../../utils/format'
 
+type ManagerTab = 'shares' | 'requests'
 type StatusFilter = 'all' | 'active' | 'expired'
 
+const activeTab = ref<ManagerTab>('shares')
 const shares = ref<readonly ShareItem[]>([])
+const requests = ref<readonly FileRequestItem[]>([])
+const writableRoots = ref<readonly MountRoot[]>([])
+const reqCreating = ref(false)
+const reqFormOpen = ref(false)
+const reqRootId = ref('')
+const reqRelPath = ref('')
+const reqTitle = ref('')
+const reqPassword = ref('')
+const reqExpiresHours = ref(72)
+const reqMaxMB = ref(500)
 const publicBaseUrl = ref('')
 const loading = ref(false)
 const busyToken = ref<string | null>(null)
@@ -38,6 +53,11 @@ function isExpired(item: ShareItem): boolean {
 function buildShareUrl(token: string): string {
   const base = publicBaseUrl.value.trim().replace(/\/+$/, '') || window.location.origin
   return `${base}/s/${encodeURIComponent(token)}`
+}
+
+function buildRequestUrl(token: string): string {
+  const base = publicBaseUrl.value.trim().replace(/\/+$/, '') || window.location.origin
+  return `${base}/r/${encodeURIComponent(token)}`
 }
 
 const activeCount = computed(() => shares.value.filter((s) => !isExpired(s)).length)
@@ -64,13 +84,72 @@ async function refreshShares(): Promise<void> {
   errorMessage.value = ''
   nowUnix.value = Math.floor(Date.now() / 1000)
   try {
-    const res = await api.listShares()
+    const [res, reqRes, rootsList] = await Promise.all([
+      api.listShares(),
+      api.listFileRequests(),
+      api.fetchRoots(),
+    ])
     shares.value = res.shares
-    publicBaseUrl.value = res.publicBaseUrl
+    requests.value = reqRes.requests
+    publicBaseUrl.value = res.publicBaseUrl || reqRes.publicBaseUrl
+    writableRoots.value = rootsList.filter((r) => !r.readOnly)
+    if (!reqRootId.value && writableRoots.value[0]) {
+      reqRootId.value = writableRoots.value[0].id
+    }
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '공유 링크 목록을 불러오지 못했습니다.'
   } finally {
     loading.value = false
+  }
+}
+
+async function handleCreateRequest(): Promise<void> {
+  if (!reqRootId.value || reqCreating.value) return
+  reqCreating.value = true
+  errorMessage.value = ''
+  try {
+    await api.createFileRequest({
+      rootId: reqRootId.value,
+      relPath: reqRelPath.value.trim(),
+      title: reqTitle.value.trim(),
+      password: reqPassword.value,
+      expiresHours: reqExpiresHours.value,
+      maxMB: reqMaxMB.value,
+    })
+    reqTitle.value = ''
+    reqRelPath.value = ''
+    reqPassword.value = ''
+    reqFormOpen.value = false
+    await refreshShares()
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '파일 요청 링크 생성에 실패했습니다.'
+  } finally {
+    reqCreating.value = false
+  }
+}
+
+async function copyRequestLink(item: FileRequestItem): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(buildRequestUrl(item.token))
+    copiedToken.value = item.token
+    setTimeout(() => {
+      if (copiedToken.value === item.token) copiedToken.value = null
+    }, 1800)
+  } catch {
+    errorMessage.value = '클립보드 복사에 실패했습니다.'
+  }
+}
+
+async function handleDeleteRequest(token: string): Promise<void> {
+  busyToken.value = token
+  errorMessage.value = ''
+  try {
+    await api.deleteFileRequest(token)
+    requests.value = requests.value.filter((r) => r.token !== token)
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '파일 요청 링크 삭제에 실패했습니다.'
+  } finally {
+    busyToken.value = null
   }
 }
 
@@ -126,7 +205,51 @@ onMounted(() => {
 
 <template>
   <div class="flex h-full w-full flex-col bg-white text-[12px] text-[#1e293b]">
-    <div class="flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-[#dce2ea] bg-[#f8fafc] px-3 py-2">
+    <!-- Top Tabs: Share Links vs File Request Links -->
+    <div class="flex shrink-0 items-center justify-between border-b border-[#dce2ea] bg-white px-3 pt-2">
+      <div class="flex items-center gap-1">
+        <button
+          type="button"
+          class="cursor-pointer border-b-2 px-3 pb-2 text-[12.5px] font-semibold transition-colors"
+          :class="
+            activeTab === 'shares'
+              ? 'border-[#0086e5] text-[#0086e5]'
+              : 'border-transparent text-[#64748b] hover:text-[#1e293b]'
+          "
+          @click="activeTab = 'shares'"
+        >
+          공유 링크 ({{ shares.length }})
+        </button>
+        <button
+          type="button"
+          class="flex cursor-pointer items-center gap-1.5 border-b-2 px-3 pb-2 text-[12.5px] font-semibold transition-colors"
+          :class="
+            activeTab === 'requests'
+              ? 'border-[#0086e5] text-[#0086e5]'
+              : 'border-transparent text-[#64748b] hover:text-[#1e293b]'
+          "
+          @click="activeTab = 'requests'"
+        >
+          <Upload class="h-3.5 w-3.5" />
+          <span>파일 요청 링크 ({{ requests.length }})</span>
+        </button>
+      </div>
+
+      <button
+        v-if="activeTab === 'requests'"
+        type="button"
+        class="dsm-btn dsm-btn-primary mb-1.5 !h-7"
+        @click="reqFormOpen = !reqFormOpen"
+      >
+        <Plus class="h-3.5 w-3.5" />
+        <span>새 파일 요청 링크</span>
+      </button>
+    </div>
+
+    <div
+      v-if="activeTab === 'shares'"
+      class="flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-[#dce2ea] bg-[#f8fafc] px-3 py-2"
+    >
       <div class="flex shrink-0 flex-nowrap items-center gap-2">
         <div class="relative shrink-0">
           <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#94a3b8]" />
@@ -192,7 +315,99 @@ onMounted(() => {
       {{ errorMessage }}
     </div>
 
-    <div class="min-h-0 flex-1 overflow-auto">
+    <div v-if="activeTab === 'requests'" class="flex min-h-0 flex-1 flex-col overflow-auto p-3.5 space-y-3">
+      <form
+        v-if="reqFormOpen"
+        class="rounded-[6px] border border-[#b6dcfb] bg-[#f0f7ff] p-3.5 space-y-2.5"
+        @submit.prevent="handleCreateRequest"
+      >
+        <div class="text-[12.5px] font-semibold text-[#005fa8]">외부 업로드 전용 링크 발급 (/r/...)</div>
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-[11px] text-[#475569]">대상 공유 폴더</label>
+            <select v-model="reqRootId" class="dsm-input w-full bg-white">
+              <option v-for="r in writableRoots" :key="r.id" :value="r.id">{{ r.name }} ({{ r.id }})</option>
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] text-[#475569]">하위 폴더 경로 (선택)</label>
+            <input v-model="reqRelPath" type="text" placeholder="예: uploads/friends" class="dsm-input w-full bg-white" />
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] text-[#475569]">요청 제목</label>
+            <input v-model="reqTitle" type="text" placeholder="예: 여행 사진 올려주세요" class="dsm-input w-full bg-white" />
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] text-[#475569]">비밀번호 (선택)</label>
+            <input v-model="reqPassword" type="password" placeholder="비워두면 비밀번호 없음" class="dsm-input w-full bg-white" />
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] text-[#475569]">유효 기간 (시간)</label>
+            <input v-model.number="reqExpiresHours" type="number" min="1" max="2160" class="dsm-input w-full bg-white" />
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] text-[#475569]">파일당 최대 용량 (MB, 0=2GB)</label>
+            <input v-model.number="reqMaxMB" type="number" min="0" max="4096" class="dsm-input w-full bg-white" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" class="dsm-btn" @click="reqFormOpen = false">취소</button>
+          <button type="submit" class="dsm-btn dsm-btn-primary" :disabled="reqCreating || !reqRootId">
+            {{ reqCreating ? '생성 중...' : '링크 생성' }}
+          </button>
+        </div>
+      </form>
+
+      <div v-if="requests.length === 0" class="rounded-[6px] border border-[#e2e8f0] bg-[#f8fafc] py-12 text-center text-[#64748b]">
+        발급된 파일 요청 링크가 없습니다. 우측 상단의 '새 파일 요청 링크' 버튼으로 외부 업로드 링크를 만들어 보세요.
+      </div>
+
+      <div v-else class="space-y-2">
+        <div
+          v-for="req in requests"
+          :key="req.token"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#dce2ea] bg-white px-3.5 py-2.5"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="truncate text-[13px] font-semibold text-[#1e293b]">{{ req.title }}</span>
+              <span v-if="req.hasPassword" class="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10.5px] text-slate-600">
+                <Lock class="h-2.5 w-2.5" /> 보호됨
+              </span>
+              <span class="rounded bg-[#e7f3ff] px-1.5 py-0.5 text-[10.5px] font-medium text-[#005fa8]">
+                업로드 {{ req.uploadCount }}건
+              </span>
+            </div>
+            <div class="mt-0.5 font-mono text-[11px] text-[#64748b]">
+              {{ req.rootId }}/{{ req.relPath || '(루트)' }}
+              · 최대 {{ req.maxBytes > 0 ? formatBytes(req.maxBytes) : '2 GB' }}
+              · 만료 {{ formatDateTime(req.expiresAt) }}
+            </div>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button type="button" class="dsm-btn !h-7 !px-2.5" @click="copyRequestLink(req)">
+              <Check v-if="copiedToken === req.token" class="h-3.5 w-3.5 text-[#16a34a]" />
+              <Copy v-else class="h-3.5 w-3.5" />
+              <span>{{ copiedToken === req.token ? '복사됨' : '링크 복사' }}</span>
+            </button>
+            <a :href="buildRequestUrl(req.token)" target="_blank" rel="noopener noreferrer" class="dsm-btn !h-7 !px-2" title="새 탭에서 열기">
+              <ExternalLink class="h-3.5 w-3.5" />
+            </a>
+            <button
+              type="button"
+              class="dsm-btn dsm-btn-danger !h-7 !px-2"
+              :disabled="busyToken === req.token"
+              title="삭제"
+              @click="handleDeleteRequest(req.token)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="min-h-0 flex-1 overflow-auto">
       <table class="w-full table-fixed border-collapse text-left">
         <thead class="sticky top-0 z-10 border-b border-[#dce2ea] bg-[#f8fafc] text-[11px] font-semibold text-[#64748b]">
           <tr>

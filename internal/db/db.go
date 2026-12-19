@@ -149,6 +149,72 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS file_requests (
+	token TEXT PRIMARY KEY,
+	root_id TEXT NOT NULL,
+	rel_path TEXT NOT NULL,
+	title TEXT NOT NULL,
+	password_hash TEXT NOT NULL DEFAULT '',
+	max_bytes INTEGER NOT NULL DEFAULT 0,
+	expires_at INTEGER NOT NULL,
+	upload_count INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_requests_expires ON file_requests(expires_at);
+
+CREATE TABLE IF NOT EXISTS scheduled_tasks (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	schedule TEXT NOT NULL,
+	config_json TEXT NOT NULL DEFAULT '{}',
+	enabled INTEGER NOT NULL DEFAULT 1,
+	last_run_at INTEGER NOT NULL DEFAULT 0,
+	last_status TEXT NOT NULL DEFAULT '',
+	last_output TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS backup_jobs (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	src_root_id TEXT NOT NULL,
+	src_rel_path TEXT NOT NULL DEFAULT '',
+	dst_root_id TEXT NOT NULL,
+	dst_rel_path TEXT NOT NULL DEFAULT '',
+	mode TEXT NOT NULL DEFAULT 'archive',
+	keep_count INTEGER NOT NULL DEFAULT 5,
+	last_run_at INTEGER NOT NULL DEFAULT 0,
+	last_status TEXT NOT NULL DEFAULT '',
+	last_error TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quick_notes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	title TEXT NOT NULL DEFAULT '',
+	content TEXT NOT NULL,
+	kind TEXT NOT NULL DEFAULT 'note',
+	pinned INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quick_notes_user ON quick_notes(user_id, pinned DESC, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS service_bookmarks (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	url TEXT NOT NULL,
+	description TEXT NOT NULL DEFAULT '',
+	category TEXT NOT NULL DEFAULT 'General',
+	icon_color TEXT NOT NULL DEFAULT '#0086e5',
+	sort_order INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
 `
 	if _, err := conn.Exec(schema); err != nil {
 		return fmt.Errorf("migrate sqlite schema: %w", err)

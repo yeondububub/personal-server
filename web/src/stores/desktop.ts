@@ -16,6 +16,8 @@ export type AppId =
   | 'storage-manager'
   | 'log-center'
   | 'shares'
+  | 'quick-drop'
+  | 'service-hub'
   | 'settings'
 
 export interface WargameLaunchSource {
@@ -47,6 +49,8 @@ export type WindowPayload =
   | { readonly kind: 'storage-manager' }
   | { readonly kind: 'log-center' }
   | { readonly kind: 'shares' }
+  | { readonly kind: 'quick-drop' }
+  | { readonly kind: 'service-hub' }
   | { readonly kind: 'settings' }
 
 export interface DesktopAppDefinition {
@@ -184,11 +188,29 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
   {
     id: 'shares',
     title: '공유 링크 관리',
-    subtitle: '발급한 외부 공유 링크 조회 및 폐기',
+    subtitle: '외부 공유 링크 및 파일 업로드 요청 관리',
     requiresPrivate: false,
     showOnDesktop: true,
     defaultWidth: 820,
     defaultHeight: 520,
+  },
+  {
+    id: 'quick-drop',
+    title: 'Notes',
+    subtitle: '간단한 메모 · 링크 · 텍스트 저장',
+    requiresPrivate: false,
+    showOnDesktop: true,
+    defaultWidth: 680,
+    defaultHeight: 560,
+  },
+  {
+    id: 'service-hub',
+    title: '서비스 런처',
+    subtitle: '외부 Docker · 셀프호스팅 웹 서비스 허브',
+    requiresPrivate: false,
+    showOnDesktop: true,
+    defaultWidth: 820,
+    defaultHeight: 560,
   },
   {
     id: 'settings',
@@ -276,6 +298,8 @@ export const useDesktopStore = defineStore('desktop', () => {
         case 'storage-manager':
         case 'log-center':
         case 'shares':
+        case 'quick-drop':
+        case 'service-hub':
         case 'settings':
           return true
         case 'video-player':
