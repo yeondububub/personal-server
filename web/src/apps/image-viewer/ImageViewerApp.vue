@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ChevronLeft,
   ChevronRight,
   Download,
   Maximize2,
   Minimize2,
+  Pause,
+  Play,
   RotateCw,
   ZoomIn,
   ZoomOut,
@@ -25,6 +27,7 @@ const props = defineProps<{
 const desktopStore = useDesktopStore()
 
 const stageRef = ref<HTMLDivElement | null>(null)
+const filmstripRef = ref<HTMLDivElement | null>(null)
 const currentRelPath = ref(props.relPath)
 const currentFileName = ref(props.fileName)
 const siblings = ref<readonly FileEntry[]>([])
@@ -40,11 +43,17 @@ const panX = ref(0)
 const panY = ref(0)
 const isPanning = ref(false)
 const isFullscreen = ref(false)
+const slideshowPlaying = ref(false)
 
 let panStartX = 0
 let panStartY = 0
 let panOriginX = 0
 let panOriginY = 0
+let touchStartX = 0
+let touchStartY = 0
+let touchTracking = false
+let slideshowTimer: ReturnType<typeof setInterval> | null = null
+const preloadedUrls = new Set<string>()
 
 function parentDirectoryOf(relPath: string): string {
   const idx = relPath.lastIndexOf('/')
@@ -91,7 +100,64 @@ function resetView(): void {
   panY.value = 0
 }
 
-function selectImage(entry: FileEntry): void {
+function stopSlideshow(): void {
+  slideshowPlaying.value = false
+  if (slideshowTimer) {
+    clearInterval(slideshowTimer)
+    slideshowTimer = null
+  }
+}
+
+function toggleSlideshow(): void {
+  if (siblings.value.length <= 1) return
+  if (slideshowPlaying.value) {
+    stopSlideshow()
+    return
+  }
+  slideshowPlaying.value = true
+  slideshowTimer = setInterval(() => {
+    if (siblings.value.length <= 1) {
+      stopSlideshow()
+      return
+    }
+    const nextIdx = (currentIndex.value + 1) % siblings.value.length
+    const target = siblings.value[nextIdx]
+    if (target) selectImage(target, true)
+  }, 3000)
+}
+
+function preloadAdjacentImages(): void {
+  const idx = currentIndex.value
+  if (idx < 0) return
+  const candidates = [siblings.value[idx - 1], siblings.value[idx + 1]]
+  for (const item of candidates) {
+    if (!item) continue
+    const url = api.rawFileUrl({ rootId: props.rootId, relPath: item.relPath })
+    if (preloadedUrls.has(url)) continue
+    preloadedUrls.add(url)
+    const img = new window.Image()
+    img.src = url
+  }
+}
+
+function scrollActiveThumbIntoView(): void {
+  void nextTick(() => {
+    const strip = filmstripRef.value
+    if (!strip) return
+    const activeEl = strip.querySelector<HTMLElement>('[data-active-thumb="true"]')
+    activeEl?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+  })
+}
+
+watch(currentIndex, () => {
+  preloadAdjacentImages()
+  scrollActiveThumbIntoView()
+})
+
+function selectImage(entry: FileEntry, fromSlideshow = false): void {
+  if (!fromSlideshow && slideshowPlaying.value) {
+    stopSlideshow()
+  }
   currentRelPath.value = entry.relPath
   currentFileName.value = entry.name
   loading.value = true
@@ -168,6 +234,37 @@ function handlePointerUp(): void {
   window.removeEventListener('pointerup', handlePointerUp)
 }
 
+function handleTouchStart(ev: TouchEvent): void {
+  if (ev.touches.length !== 1 || zoomMode.value !== 'fit') {
+    touchTracking = false
+    return
+  }
+  const touch = ev.touches[0]
+  if (!touch) return
+  touchStartX = touch.clientX
+  touchStartY = touch.clientY
+  touchTracking = true
+}
+
+function handleTouchEnd(ev: TouchEvent): void {
+  if (!touchTracking || zoomMode.value !== 'fit') {
+    touchTracking = false
+    return
+  }
+  touchTracking = false
+  const touch = ev.changedTouches[0]
+  if (!touch) return
+  const dx = touch.clientX - touchStartX
+  const dy = touch.clientY - touchStartY
+  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    if (dx < 0) {
+      goNext()
+    } else {
+      goPrev()
+    }
+  }
+}
+
 function handleImgLoad(ev: Event): void {
   loading.value = false
   loadError.value = ''
@@ -219,6 +316,10 @@ function handleKeyDown(ev: KeyboardEvent): void {
       ev.preventDefault()
       goNext()
       return
+    case ' ':
+      ev.preventDefault()
+      toggleSlideshow()
+      return
     case '+':
     case '=':
       ev.preventDefault()
@@ -255,11 +356,16 @@ async function loadSiblingImages(): Promise<void> {
   try {
     const parentDir = parentDirectoryOf(props.relPath)
     const list = await api.listFiles({ rootId: props.rootId, relPath: parentDir })
+    const showHidden =
+      props.fileName.startsWith('.') ||
+      (typeof window !== 'undefined' && window.localStorage.getItem('ps_file_station_show_hidden') === 'true')
     const imgs = list.entries
-      .filter((entry) => !entry.isDir && entry.kind === 'image')
+      .filter((entry) => !entry.isDir && entry.kind === 'image' && (showHidden || !entry.name.startsWith('.')))
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true, sensitivity: 'base' }))
     siblings.value = imgs
+    preloadAdjacentImages()
+    scrollActiveThumbIntoView()
   } catch {
     siblings.value = []
   }
@@ -272,6 +378,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopSlideshow()
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('pointermove', handlePointerMove)
   window.removeEventListener('pointerup', handlePointerUp)
@@ -293,6 +400,23 @@ onUnmounted(() => {
       </div>
 
       <div class="flex shrink-0 flex-nowrap items-center gap-1">
+        <button
+          v-if="siblings.length > 1"
+          type="button"
+          class="flex h-7 cursor-pointer items-center justify-center gap-1 rounded-[4px] px-2 text-[11px] whitespace-nowrap transition-colors"
+          :class="
+            slideshowPlaying
+              ? 'bg-[#0086e5] text-white hover:bg-[#0074c8]'
+              : 'text-slate-200 hover:bg-white/10'
+          "
+          :title="slideshowPlaying ? '슬라이드쇼 정지 (Space)' : '슬라이드쇼 재생 (Space)'"
+          @click="toggleSlideshow"
+        >
+          <Pause v-if="slideshowPlaying" class="h-3.5 w-3.5" />
+          <Play v-else class="h-3.5 w-3.5" />
+          <span class="hidden sm:inline">{{ slideshowPlaying ? '정지' : '슬라이드쇼' }}</span>
+        </button>
+
         <button
           type="button"
           class="flex h-7 cursor-pointer items-center justify-center rounded-[4px] px-2 text-slate-200 hover:bg-white/10"
@@ -364,6 +488,8 @@ onUnmounted(() => {
       :class="zoomMode === 'custom' ? (isPanning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'"
       @wheel="handleWheel"
       @pointerdown="handlePointerDown"
+      @touchstart.passive="handleTouchStart"
+      @touchend.passive="handleTouchEnd"
       @dblclick="zoomMode === 'fit' ? zoomBy(2) : resetView()"
     >
       <div v-if="loading" class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-slate-400">
@@ -412,11 +538,13 @@ onUnmounted(() => {
 
     <div
       v-if="siblings.length > 1"
+      ref="filmstripRef"
       class="flex h-14 shrink-0 items-center gap-1.5 overflow-x-auto border-t border-white/10 bg-[#141c2c] px-3 py-1.5"
     >
       <button
         v-for="item in siblings"
         :key="item.relPath"
+        :data-active-thumb="item.relPath === currentRelPath ? 'true' : 'false'"
         type="button"
         class="h-10 w-14 shrink-0 cursor-pointer overflow-hidden rounded-[4px] border-2 transition"
         :class="
@@ -428,9 +556,10 @@ onUnmounted(() => {
         @click="selectImage(item)"
       >
         <img
-          :src="api.rawFileUrl({ rootId: props.rootId, relPath: item.relPath })"
+          :src="api.mediaThumbnailUrl({ rootId: props.rootId, relPath: item.relPath })"
           :alt="item.name"
           loading="lazy"
+          decoding="async"
           class="h-full w-full object-cover"
         />
       </button>
@@ -441,7 +570,7 @@ onUnmounted(() => {
         <span v-if="naturalWidth > 0 && naturalHeight > 0">{{ naturalWidth }} × {{ naturalHeight }}</span>
         <span v-if="currentEntry">{{ formatBytes(currentEntry.size) }}</span>
       </div>
-      <span class="shrink-0 whitespace-nowrap text-slate-400">←/→ 이동 · 휠 확대/축소 · R 회전 · 0 맞춤</span>
+      <span class="shrink-0 whitespace-nowrap text-slate-400">←/→·스와이프 이동 · Space 슬라이드쇼 · 휠 확대 · R 회전</span>
     </div>
   </div>
 </template>

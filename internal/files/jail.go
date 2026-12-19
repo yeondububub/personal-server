@@ -203,3 +203,48 @@ func (j *Jail) CheckWritable(rootID, accessTier string) error {
 	}
 	return nil
 }
+
+// EnsureDirForTier creates nested directories under rootID for writable mounts while preventing symlink escapes.
+func (j *Jail) EnsureDirForTier(rootID, dirRel, accessTier string) error {
+	root, err := j.rootForTier(rootID, accessTier)
+	if err != nil {
+		return err
+	}
+	if root.ReadOnly {
+		return ErrReadOnlyMount
+	}
+	cleanRel, err := sanitizeRelPath(dirRel)
+	if err != nil {
+		return err
+	}
+	if cleanRel == "" {
+		return nil
+	}
+
+	curr := root.Path
+	for _, seg := range strings.Split(cleanRel, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return ErrPathTraversal
+		}
+		next := filepath.Join(curr, seg)
+		if info, statErr := os.Lstat(next); statErr == nil {
+			resolved, evalErr := filepath.EvalSymlinks(next)
+			if evalErr != nil || !isWithinRoot(resolved, root.Path) {
+				return ErrPathTraversal
+			}
+			if !info.IsDir() {
+				st, sErr := os.Stat(resolved)
+				if sErr != nil || !st.IsDir() {
+					return fmt.Errorf("경로 '%s'이(가) 폴더가 아닙니다", seg)
+				}
+			}
+			curr = resolved
+			continue
+		}
+		if err := os.Mkdir(next, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		curr = next
+	}
+	return nil
+}

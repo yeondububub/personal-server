@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,8 +27,10 @@ type Handler struct {
 	jail        *files.Jail
 	hls         *HLSManager
 	converter   *ConvertManager
+	hlsDir      string
 	thumbsDir   string
 	thumbSem    chan struct{}
+	thumbBgOnce sync.Once
 	auditFn     AuditFunc
 	permChecker PermCheckerFunc
 }
@@ -45,6 +48,7 @@ func NewHandler(conn *sql.DB, jail *files.Jail, cacheDir string) *Handler {
 		jail:      jail,
 		hls:       NewHLSManager(hlsDir),
 		converter: NewConvertManager(),
+		hlsDir:    hlsDir,
 		thumbsDir: thumbsDir,
 		thumbSem:  make(chan struct{}, 2),
 	}
@@ -73,6 +77,14 @@ func (h *Handler) requireRead(w http.ResponseWriter, r *http.Request, rootID str
 func (h *Handler) StartBackground(ctx context.Context) {
 	h.hls.StartBackground(ctx)
 	h.converter.SetBaseContext(ctx)
+	h.startThumbnailCleanup(ctx)
+}
+
+func (h *Handler) AdminCacheRoutes() chi.Router {
+	r := chi.NewRouter()
+	r.Get("/", h.handleCacheStats)
+	r.Delete("/thumbs", h.handleClearThumbnailCache)
+	return r
 }
 
 func (h *Handler) Routes(accessTier string) chi.Router {

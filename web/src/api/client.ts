@@ -69,6 +69,7 @@ import {
   type DockerStack,
   type DockerStackDetail,
   type DockerVolume,
+  type FileEntry,
   type FileListResult,
   type FileSearchResult,
   type FileStatInfo,
@@ -580,6 +581,41 @@ export const api = {
     return `/api/media/subtitle?${qs.toString()}`
   },
 
+  mediaThumbnailUrl(params: { readonly rootId: string; readonly relPath: string }): string {
+    const qs = new URLSearchParams({ root: params.rootId, path: params.relPath })
+    return `/api/media/thumbnail?${qs.toString()}`
+  },
+
+  async fetchMediaCacheStats(): Promise<{
+    readonly thumbFiles: number
+    readonly thumbBytes: number
+    readonly hlsBytes: number
+  }> {
+    const raw = await requestJSON('/api/media/cache')
+    if (!isRecord(raw)) {
+      return { thumbFiles: 0, thumbBytes: 0, hlsBytes: 0 }
+    }
+    return {
+      thumbFiles: typeof raw.thumbFiles === 'number' ? raw.thumbFiles : 0,
+      thumbBytes: typeof raw.thumbBytes === 'number' ? raw.thumbBytes : 0,
+      hlsBytes: typeof raw.hlsBytes === 'number' ? raw.hlsBytes : 0,
+    }
+  },
+
+  async clearThumbnailCache(): Promise<{
+    readonly deletedFiles: number
+    readonly freedBytes: number
+  }> {
+    const raw = await requestJSON('/api/media/cache/thumbs', { method: 'DELETE' })
+    if (!isRecord(raw)) {
+      return { deletedFiles: 0, freedBytes: 0 }
+    }
+    return {
+      deletedFiles: typeof raw.deletedFiles === 'number' ? raw.deletedFiles : 0,
+      freedBytes: typeof raw.freedBytes === 'number' ? raw.freedBytes : 0,
+    }
+  },
+
   async saveMediaProgress(params: {
     readonly rootId: string
     readonly relPath: string
@@ -653,12 +689,55 @@ export const api = {
     })
   },
 
-  publicShareDownloadUrl(token: string): string {
-    return `/api/public/shares/${encodeURIComponent(token)}/download`
+  async listPublicShareDir(params: {
+    readonly token: string
+    readonly path?: string
+  }): Promise<{ readonly relPath: string; readonly entries: readonly FileEntry[] }> {
+    const qs = new URLSearchParams()
+    if (params.path) qs.set('path', params.path)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    const raw = await requestJSON(`/api/public/shares/${encodeURIComponent(params.token)}/list${suffix}`)
+    if (!isRecord(raw) || !Array.isArray(raw.entries)) {
+      return { relPath: '', entries: [] }
+    }
+    const entries: FileEntry[] = []
+    for (const item of raw.entries) {
+      if (!isRecord(item)) continue
+      const name = typeof item.name === 'string' ? item.name : ''
+      const relPath = typeof item.relPath === 'string' ? item.relPath : ''
+      const isDir = typeof item.isDir === 'boolean' ? item.isDir : false
+      const size = typeof item.size === 'number' ? item.size : 0
+      const modTime = typeof item.modTime === 'number' ? item.modTime : 0
+      const rawKind = typeof item.kind === 'string' ? item.kind : 'file'
+      const kind: FileEntry['kind'] =
+        rawKind === 'dir' ||
+        rawKind === 'video' ||
+        rawKind === 'audio' ||
+        rawKind === 'image' ||
+        rawKind === 'code' ||
+        rawKind === 'archive'
+          ? rawKind
+          : 'file'
+      entries.push({ name, relPath, isDir, size, modTime, kind })
+    }
+    return {
+      relPath: typeof raw.relPath === 'string' ? raw.relPath : '',
+      entries,
+    }
   },
 
-  publicShareStreamUrl(token: string): string {
-    return `/api/public/shares/${encodeURIComponent(token)}/stream`
+  publicShareDownloadUrl(token: string, subPath?: string): string {
+    const base = `/api/public/shares/${encodeURIComponent(token)}/download`
+    if (!subPath) return base
+    const qs = new URLSearchParams({ path: subPath })
+    return `${base}?${qs.toString()}`
+  },
+
+  publicShareStreamUrl(token: string, subPath?: string): string {
+    const base = `/api/public/shares/${encodeURIComponent(token)}/stream`
+    if (!subPath) return base
+    const qs = new URLSearchParams({ path: subPath })
+    return `${base}?${qs.toString()}`
   },
 
   publicShareSubtitleUrl(params: { readonly token: string; readonly relPath: string }): string {

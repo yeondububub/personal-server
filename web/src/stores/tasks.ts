@@ -101,6 +101,46 @@ export const useTasksStore = defineStore('tasks', () => {
     void runUploadWorker()
   }
 
+  function enqueueFolderUploads(params: {
+    readonly rootId: string
+    readonly baseDirPath: string
+    readonly items: readonly { readonly file: File; readonly relativeDir: string }[]
+  }): void {
+    const now = Date.now()
+    const cleanBase = params.baseDirPath.replace(/^\/+|\/+$/g, '')
+    for (const entry of params.items) {
+      const cleanRelDir = entry.relativeDir.replace(/^\/+|\/+$/g, '')
+      const targetDir = cleanBase && cleanRelDir ? `${cleanBase}/${cleanRelDir}` : cleanBase || cleanRelDir
+      const displayName = cleanRelDir ? `${cleanRelDir}/${entry.file.name}` : entry.file.name
+      const id = `up-${seq++}`
+      uploads.value.unshift({
+        id,
+        fileName: displayName,
+        rootId: params.rootId,
+        dirPath: targetDir,
+        totalBytes: entry.file.size,
+        uploadedBytes: 0,
+        percent: 0,
+        speedBytesPerSec: 0,
+        etaSeconds: null,
+        status: 'queued',
+        error: '',
+        createdAt: now,
+        completedAt: null,
+      })
+      pendingQueue.push({
+        id,
+        file: entry.file,
+        rootId: params.rootId,
+        dirPath: targetDir,
+      })
+    }
+    if (uploads.value.length > 100) {
+      uploads.value = uploads.value.slice(0, 100)
+    }
+    void runUploadWorker()
+  }
+
   async function runUploadWorker(): Promise<void> {
     if (workerRunning) return
     workerRunning = true
@@ -355,6 +395,7 @@ export const useTasksStore = defineStore('tasks', () => {
     currentUpload,
     activeTaskCount,
     enqueueUploads,
+    enqueueFolderUploads,
     cancelUpload,
     clearFinishedUploads,
     startTask,

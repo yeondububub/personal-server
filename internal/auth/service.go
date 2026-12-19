@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -66,6 +67,7 @@ type Service struct {
 	cookieSecure bool
 	sessionTTL   time.Duration
 	limiter      *LoginLimiter
+	bgOnce       sync.Once
 }
 
 func NewService(conn *sql.DB, cfg config.Config) (*Service, error) {
@@ -79,6 +81,28 @@ func NewService(conn *sql.DB, cfg config.Config) (*Service, error) {
 		return nil, err
 	}
 	return svc, nil
+}
+
+func (s *Service) CleanupExpiredSessions() {
+	_, _ = s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, time.Now().Unix())
+}
+
+func (s *Service) StartBackground(ctx context.Context) {
+	s.bgOnce.Do(func() {
+		s.CleanupExpiredSessions()
+		go func() {
+			ticker := time.NewTicker(30 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					s.CleanupExpiredSessions()
+				}
+			}
+		}()
+	})
 }
 
 func (s *Service) ensureInitialAdmin(username, password string) error {

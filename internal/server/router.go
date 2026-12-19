@@ -120,6 +120,9 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 				if deps.SysAdmin != nil {
 					adminOnly.Mount("/sysadmin", deps.SysAdmin.Routes(accessTier))
 				}
+				if deps.Media != nil {
+					adminOnly.Mount("/media/cache", deps.Media.AdminCacheRoutes())
+				}
 			})
 			authed.Get("/system/summary", handleSystemSummary(deps, accessTier))
 			authed.Get("/system/info", handleSystemInfo(deps, accessTier))

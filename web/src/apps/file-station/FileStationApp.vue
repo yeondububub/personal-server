@@ -32,7 +32,9 @@ import {
   FolderInput,
   FolderOpen,
   Info,
+  LayoutGrid,
   Link2,
+  List,
   MoreVertical,
   PackageOpen,
   PanelLeftClose,
@@ -77,6 +79,7 @@ const uiStore = useUiStore()
 
 type SortField = 'name' | 'size' | 'type' | 'modTime'
 type SortDir = 'asc' | 'desc'
+type ViewMode = 'list' | 'grid'
 type ToolbarMenu = 'none' | 'create' | 'upload' | 'action' | 'tools'
 
 interface NavLocation {
@@ -92,6 +95,7 @@ interface ContextMenuState {
 }
 
 const HIDDEN_FILES_STORAGE_KEY = 'ps_file_station_show_hidden'
+const VIEW_MODE_STORAGE_KEY = 'ps_file_station_view_mode'
 
 const containerRef = ref<HTMLElement | null>(null)
 const roots = ref<readonly MountRoot[]>([])
@@ -104,6 +108,12 @@ const lastSelectedRelPath = ref<string | null>(null)
 const searchQuery = ref('')
 const sortField = ref<SortField>('name')
 const sortDir = ref<SortDir>('asc')
+const viewMode = ref<ViewMode>(
+  typeof window !== 'undefined' && window.localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'grid'
+    ? 'grid'
+    : 'list',
+)
+const failedThumbs = ref<Record<string, boolean>>({})
 const showHiddenFiles = ref<boolean>(
   typeof window !== 'undefined' && window.localStorage.getItem(HIDDEN_FILES_STORAGE_KEY) === 'true',
 )
@@ -220,6 +230,7 @@ const uploadProgress = computed<{
 })
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const folderInputRef = ref<HTMLInputElement | null>(null)
 
 type DialogState =
   | { readonly kind: 'none' }
@@ -285,6 +296,23 @@ function fileTypeLabel(entry: FileEntry): string {
       return _exhaustive
     }
   }
+}
+
+function setViewMode(mode: ViewMode): void {
+  viewMode.value = mode
+  try {
+    window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode)
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function hasThumbnail(entry: FileEntry): boolean {
+  return !entry.isDir && (entry.kind === 'image' || entry.kind === 'video') && !failedThumbs.value[entry.relPath]
+}
+
+function markThumbFailed(relPath: string): void {
+  failedThumbs.value = { ...failedThumbs.value, [relPath]: true }
 }
 
 function isHiddenEntry(entry: FileEntry): boolean {
@@ -874,6 +902,7 @@ async function loadDirectory(rootId: string, relPath: string, pushHistory = true
     currentRelPath.value = res.relPath
     currentReadOnly.value = res.readOnly
     entries.value = res.entries
+    failedThumbs.value = {}
     selectedPaths.value = []
     lastSelectedRelPath.value = null
     searchQuery.value = ''
@@ -1266,6 +1295,86 @@ function handleFileInputChange(ev: Event): void {
   }
 }
 
+function handleFolderInputChange(ev: Event): void {
+  const input = ev.target
+  if (!(input instanceof HTMLInputElement) || !input.files || !currentRootId.value) return
+  const arr = Array.from(input.files)
+  input.value = ''
+  if (arr.length === 0) return
+
+  const items: { readonly file: File; readonly relativeDir: string }[] = []
+  for (const file of arr) {
+    const relFull = file.webkitRelativePath || file.name
+    const parts = relFull.split('/').filter(Boolean)
+    parts.pop()
+    items.push({
+      file,
+      relativeDir: parts.join('/'),
+    })
+  }
+  errorMessage.value = ''
+  tasksStore.enqueueFolderUploads({
+    rootId: currentRootId.value,
+    baseDirPath: currentRelPath.value,
+    items,
+  })
+}
+
+interface DropEntryLike {
+  readonly isFile: boolean
+  readonly isDirectory: boolean
+  readonly name: string
+  readonly file?: (cb: (f: File) => void, errCb?: (e: unknown) => void) => void
+  readonly createReader?: () => {
+    readonly readEntries: (cb: (entries: readonly DropEntryLike[]) => void, errCb?: (e: unknown) => void) => void
+  }
+}
+
+function isDropEntryLike(val: unknown): val is DropEntryLike {
+  return (
+    typeof val === 'object' &&
+    val !== null &&
+    'isFile' in val &&
+    'isDirectory' in val &&
+    'name' in val
+  )
+}
+
+async function collectDroppedEntry(
+  entry: DropEntryLike,
+  parentDir: string,
+  out: { readonly file: File; readonly relativeDir: string }[],
+): Promise<void> {
+  if (entry.isFile && typeof entry.file === 'function') {
+    const file = await new Promise<File | null>((resolve) => {
+      entry.file?.(
+        (f) => resolve(f),
+        () => resolve(null),
+      )
+    })
+    if (file) {
+      out.push({ file, relativeDir: parentDir })
+    }
+    return
+  }
+  if (entry.isDirectory && typeof entry.createReader === 'function') {
+    const reader = entry.createReader()
+    const nextDir = parentDir ? `${parentDir}/${entry.name}` : entry.name
+    while (true) {
+      const batch = await new Promise<readonly DropEntryLike[]>((resolve) => {
+        reader.readEntries(
+          (entries) => resolve(entries),
+          () => resolve([]),
+        )
+      })
+      if (batch.length === 0) break
+      for (const child of batch) {
+        await collectDroppedEntry(child, nextDir, out)
+      }
+    }
+  }
+}
+
 function parentRelOf(relPath: string): string {
   const idx = relPath.lastIndexOf('/')
   return idx === -1 ? '' : relPath.slice(0, idx)
@@ -1388,6 +1497,41 @@ function handleDrop(ev: DragEvent): void {
     errorMessage.value = '읽기 전용 폴더에는 업로드할 수 없습니다.'
     return
   }
+
+  const dtItems = ev.dataTransfer?.items
+  if (dtItems && dtItems.length > 0 && currentRootId.value) {
+    const rootEntries: DropEntryLike[] = []
+    let hasDirectory = false
+    for (let i = 0; i < dtItems.length; i += 1) {
+      const item = dtItems[i]
+      if (!item || typeof item.webkitGetAsEntry !== 'function') continue
+      const rawEntry: unknown = item.webkitGetAsEntry()
+      if (isDropEntryLike(rawEntry)) {
+        if (rawEntry.isDirectory) hasDirectory = true
+        rootEntries.push(rawEntry)
+      }
+    }
+    if (hasDirectory && rootEntries.length > 0) {
+      const targetRootId = currentRootId.value
+      const baseDirPath = currentRelPath.value
+      void (async () => {
+        const collected: { readonly file: File; readonly relativeDir: string }[] = []
+        for (const ent of rootEntries) {
+          await collectDroppedEntry(ent, '', collected)
+        }
+        if (collected.length > 0) {
+          errorMessage.value = ''
+          tasksStore.enqueueFolderUploads({
+            rootId: targetRootId,
+            baseDirPath,
+            items: collected,
+          })
+        }
+      })()
+      return
+    }
+  }
+
   if (ev.dataTransfer?.files && ev.dataTransfer.files.length > 0) {
     uploadFiles(ev.dataTransfer.files)
   }
@@ -1653,6 +1797,14 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
       multiple
       class="hidden"
       @change="handleFileInputChange"
+    />
+    <input
+      ref="folderInputRef"
+      type="file"
+      webkitdirectory
+      multiple
+      class="hidden"
+      @change="handleFolderInputChange"
     />
 
     <!-- Synology DSM 7 Left Folder Tree Sidebar (Desktop) -->
@@ -1976,6 +2128,14 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                 <Upload class="h-3.5 w-3.5 text-[#0086e5]" />
                 <span>파일 업로드...</span>
               </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="closePopups(); folderInputRef?.click()"
+              >
+                <FolderPlus class="h-3.5 w-3.5 text-[#f5a623]" />
+                <span>폴더 업로드...</span>
+              </button>
             </div>
           </div>
 
@@ -2188,6 +2348,34 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
 
         <!-- Right View & Sort Controls -->
         <div class="flex shrink-0 items-center gap-1">
+          <div class="inline-flex overflow-hidden rounded-[4px] bg-[#eef2f6] p-0.5">
+            <button
+              type="button"
+              class="flex h-[25px] w-7 cursor-pointer items-center justify-center rounded-[3px] transition-colors"
+              :class="
+                viewMode === 'list'
+                  ? 'bg-white text-[#0086e5] shadow-xs'
+                  : 'text-[#5a6776] hover:text-[#1f2937]'
+              "
+              title="목록 보기"
+              @click="setViewMode('list')"
+            >
+              <List class="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              class="flex h-[25px] w-7 cursor-pointer items-center justify-center rounded-[3px] transition-colors"
+              :class="
+                viewMode === 'grid'
+                  ? 'bg-white text-[#0086e5] shadow-xs'
+                  : 'text-[#5a6776] hover:text-[#1f2937]'
+              "
+              title="썸네일 그리드 보기"
+              @click="setViewMode('grid')"
+            >
+              <LayoutGrid class="h-3.5 w-3.5" />
+            </button>
+          </div>
           <button
             type="button"
             class="flex h-[29px] w-8 shrink-0 cursor-pointer items-center justify-center rounded-[4px] transition-colors"
@@ -2265,13 +2453,13 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
         {{ errorMessage }}
       </div>
 
-      <!-- Main File List Table (Name | Size | File Type | Modified Date) -->
+      <!-- Main File Area (List Table or Thumbnail Grid) -->
       <div
         class="min-h-0 flex-1 overflow-auto bg-white"
         @click.self="clearSelection"
         @contextmenu="handleBlankContextMenu"
       >
-        <table class="w-full table-fixed border-collapse bg-white text-left text-[12.5px]">
+        <table v-if="viewMode === 'list'" class="w-full table-fixed border-collapse bg-white text-left text-[12.5px]">
           <thead class="sticky top-0 z-10 h-9 border-b border-[#e5e9ef] bg-white text-[12px] text-[#7f8c9a]">
             <tr>
               <th class="w-9 px-2 text-center">
@@ -2417,6 +2605,119 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
             </tr>
           </tbody>
         </table>
+
+        <!-- Thumbnail Grid View -->
+        <div v-else class="min-h-full p-3 sm:p-3.5" @click.self="clearSelection">
+          <div v-if="loading" class="py-12 text-center text-[12.5px] text-[#7f8c9a]">
+            불러오는 중...
+          </div>
+          <div v-else-if="visibleEntries.length === 0" class="py-12 text-center text-[12.5px] text-[#7f8c9a]">
+            {{
+              searchQuery.trim()
+                ? `'${searchQuery.trim()}'에 일치하는 항목이 없습니다.`
+                : '이 폴더는 비어 있습니다. 파일을 끌어다 놓거나 상단의 업로드 메뉴를 사용하세요.'
+            }}
+          </div>
+          <div
+            v-else
+            class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+            @click.self="clearSelection"
+          >
+            <div
+              v-for="entry in visibleEntries"
+              :key="entry.relPath"
+              :draggable="!uiStore.isMobileLayout"
+              class="group relative flex cursor-pointer select-none flex-col overflow-hidden rounded-[6px] border transition-all"
+              :class="[
+                dropTargetFolderRel === entry.relPath
+                  ? 'border-[#0086e5] bg-[#dbeafe] ring-2 ring-[#0086e5]/40'
+                  : selectedPathSet.has(entry.relPath)
+                    ? 'border-[#0086e5] bg-[#e7f3ff] ring-1 ring-[#0086e5]/30'
+                    : 'border-[#e5e9ef] bg-white hover:border-[#cbd5e1] hover:shadow-xs',
+                entry.name.startsWith('.') ? 'opacity-65' : '',
+              ]"
+              @dragstart="handleEntryDragStart($event, entry)"
+              @dragover="handleFolderRowDragOver($event, entry)"
+              @dragleave="handleFolderRowDragLeave(entry)"
+              @drop="handleFolderRowDrop($event, entry)"
+              @click="handleRowClick($event, entry)"
+              @dblclick="!uiStore.isMobileLayout && handleOpenEntry(entry)"
+              @contextmenu="handleRowContextMenu($event, entry)"
+            >
+              <!-- Checkbox overlay -->
+              <div
+                class="absolute top-1.5 left-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-[4px] bg-white/85 shadow-xs backdrop-blur-xs transition-opacity"
+                :class="
+                  selectedPathSet.has(entry.relPath) || (uiStore.isMobileLayout && selectedPaths.length > 0)
+                    ? 'opacity-100'
+                    : 'opacity-0 group-hover:opacity-100'
+                "
+                @click.stop
+              >
+                <input
+                  type="checkbox"
+                  class="h-3.5 w-3.5 cursor-pointer accent-[#0086e5]"
+                  :checked="selectedPathSet.has(entry.relPath)"
+                  @change="toggleCheckbox(entry)"
+                />
+              </div>
+
+              <!-- Context Menu button overlay -->
+              <button
+                type="button"
+                class="absolute top-1.5 right-1.5 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] bg-white/85 text-[#475569] shadow-xs backdrop-blur-xs transition-opacity hover:bg-white hover:text-[#0f172a]"
+                :class="
+                  uiStore.isMobileLayout || selectedPathSet.has(entry.relPath)
+                    ? 'opacity-100'
+                    : 'opacity-0 group-hover:opacity-100'
+                "
+                title="작업 메뉴"
+                @click.stop="handleRowContextMenu($event, entry)"
+              >
+                <MoreVertical class="h-3.5 w-3.5" />
+              </button>
+
+              <!-- Thumbnail / Icon Preview -->
+              <div class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[#f4f7fa]">
+                <img
+                  v-if="hasThumbnail(entry)"
+                  :src="api.mediaThumbnailUrl({ rootId: currentRootId, relPath: entry.relPath })"
+                  :alt="entry.name"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                  @error="markThumbFailed(entry.relPath)"
+                />
+                <component
+                  :is="iconForKind(entry.kind)"
+                  v-else
+                  class="h-11 w-11 shrink-0"
+                  :class="iconBadgeClass(entry.kind, entry.name)"
+                />
+                <span
+                  v-if="entry.kind === 'video' && hasThumbnail(entry)"
+                  class="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex items-center gap-1 rounded-[4px] bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs"
+                >
+                  <Film class="h-3 w-3" />
+                  <span>영상</span>
+                </span>
+              </div>
+
+              <!-- Caption -->
+              <div class="flex flex-col gap-0.5 px-2 py-1.5">
+                <div
+                  class="truncate text-[12px] font-medium text-[#1e293b]"
+                  :title="entry.name"
+                >
+                  {{ entry.name }}
+                </div>
+                <div class="truncate text-[10.5px] tabular-nums text-[#64748b]">
+                  {{ entry.isDir ? '폴더' : `${formatBytes(entry.size)} · ${fileTypeLabel(entry)}` }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Mobile Multi-Select Floating Action Bar -->

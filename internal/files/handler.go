@@ -1099,6 +1099,10 @@ func (h *Handler) handleUploadInit(accessTier string) http.HandlerFunc {
 		}
 		joinedRel := base
 		if strings.TrimSpace(req.DirPath) != "" {
+			if err := h.jail.EnsureDirForTier(req.RootID, req.DirPath, accessTier); err != nil {
+				writeJailError(w, err)
+				return
+			}
 			joinedRel = strings.TrimSuffix(req.DirPath, "/") + "/" + base
 		}
 		if _, cleanRel, err := h.jail.ResolveCreateTargetForTier(req.RootID, joinedRel, accessTier); err != nil {

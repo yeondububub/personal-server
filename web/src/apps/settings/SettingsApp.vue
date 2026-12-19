@@ -59,6 +59,8 @@ const settingsStore = useSettingsStore()
 const activeSection = ref<SettingsSection>('info')
 const systemInfo = ref<SystemInfo | null>(null)
 const systemInfoLoading = ref(false)
+const mediaCache = ref<{ readonly thumbFiles: number; readonly thumbBytes: number; readonly hlsBytes: number } | null>(null)
+const clearingCache = ref(false)
 const siteTitleInput = ref(settingsStore.siteTitle)
 const busy = ref(false)
 const statusMessage = ref('')
@@ -408,10 +410,32 @@ async function loadSystemInfo(): Promise<void> {
   errorMessage.value = ''
   try {
     systemInfo.value = await api.fetchSystemInfo()
+    if (authStore.isAdmin) {
+      try {
+        mediaCache.value = await api.fetchMediaCacheStats()
+      } catch {
+        mediaCache.value = null
+      }
+    }
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '시스템 정보를 불러오지 못했습니다.'
   } finally {
     systemInfoLoading.value = false
+  }
+}
+
+async function handleClearThumbnailCache(): Promise<void> {
+  if (clearingCache.value) return
+  clearingCache.value = true
+  errorMessage.value = ''
+  try {
+    const res = await api.clearThumbnailCache()
+    mediaCache.value = await api.fetchMediaCacheStats()
+    showSuccess(`썸네일 캐시 ${res.deletedFiles}개(${formatBytes(res.freedBytes)})를 정리했습니다.`)
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '썸네일 캐시 정리에 실패했습니다.'
+  } finally {
+    clearingCache.value = false
   }
 }
 
@@ -679,6 +703,41 @@ watch(
             <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
               <span class="text-[#5a6776]">리스너 주소</span>
               <span class="font-mono text-[#1f2937]">{{ systemInfo.publicAddr }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section
+          v-if="authStore.isAdmin && mediaCache"
+          class="rounded-[5px] border border-[#e5e9ef] bg-white p-4 shadow-2xs"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#dce2ea] pb-2.5">
+            <div class="flex items-center gap-2">
+              <ImageIcon class="h-4 w-4 text-[#0086e5]" />
+              <h3 class="text-[13.5px] font-semibold text-[#0086e5]">미디어 캐시 관리</h3>
+            </div>
+            <button
+              type="button"
+              class="dsm-btn"
+              :disabled="clearingCache || mediaCache.thumbFiles === 0"
+              @click="handleClearThumbnailCache"
+            >
+              <Trash2 class="h-3.5 w-3.5 text-[#d9304f]" />
+              <span>{{ clearingCache ? '정리 중...' : '썸네일 캐시 비우기' }}</span>
+            </button>
+          </div>
+          <div class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-[12px] sm:grid-cols-2">
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">썸네일 캐시 (30일 자동 정리)</span>
+              <span class="font-mono tabular-nums text-[#1f2937]">
+                {{ mediaCache.thumbFiles }}개 · {{ formatBytes(mediaCache.thumbBytes) }}
+              </span>
+            </div>
+            <div class="flex justify-between gap-2 border-b border-[#f1f5f9] pb-1.5">
+              <span class="text-[#5a6776]">HLS 스트리밍 임시 캐시</span>
+              <span class="font-mono tabular-nums text-[#1f2937]">
+                {{ formatBytes(mediaCache.hlsBytes) }}
+              </span>
             </div>
           </div>
         </section>

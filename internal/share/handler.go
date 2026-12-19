@@ -1,6 +1,7 @@
 package share
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,10 +10,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -44,6 +50,8 @@ type Handler struct {
 	cookieSecure  bool
 	hmacKey       []byte
 	permChecker   PermCheckerFunc
+	limiter       *auth.LoginLimiter
+	bgOnce        sync.Once
 }
 
 func NewHandler(conn *sql.DB, jail *files.Jail, publicBaseURL string, cookieSecure bool) (*Handler, error) {
@@ -57,7 +65,30 @@ func NewHandler(conn *sql.DB, jail *files.Jail, publicBaseURL string, cookieSecu
 		publicBaseURL: strings.TrimRight(publicBaseURL, "/"),
 		cookieSecure:  cookieSecure,
 		hmacKey:       secret,
+		limiter:       auth.NewLoginLimiter(5, 5*time.Minute),
 	}, nil
+}
+
+func (h *Handler) CleanupExpired() {
+	_, _ = h.db.Exec(`DELETE FROM share_links WHERE expires_at <= ?`, time.Now().Unix())
+}
+
+func (h *Handler) StartBackground(ctx context.Context) {
+	h.bgOnce.Do(func() {
+		h.CleanupExpired()
+		go func() {
+			ticker := time.NewTicker(30 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					h.CleanupExpired()
+				}
+			}
+		}()
+	})
 }
 
 func (h *Handler) SetPermissionChecker(fn PermCheckerFunc) {
@@ -95,6 +126,7 @@ func (h *Handler) PublicRoutes() chi.Router {
 	r := chi.NewRouter()
 	r.Get("/{token}", h.handlePublicInfo)
 	r.Post("/{token}/unlock", h.handlePublicUnlock)
+	r.Get("/{token}/list", h.handlePublicList)
 	r.Get("/{token}/download", h.handlePublicDownload)
 	r.Get("/{token}/stream", h.handlePublicStream)
 	r.Get("/{token}/subtitle", h.handlePublicSubtitle)
@@ -366,6 +398,18 @@ func (h *Handler) handlePublicInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handlePublicUnlock(w http.ResponseWriter, r *http.Request) {
+	if h.limiter != nil {
+		if allowed, retryAfter := h.limiter.Allow(r); !allowed {
+			secs := int(math.Ceil(retryAfter.Seconds()))
+			if secs < 1 {
+				secs = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			httputil.WriteError(w, http.StatusTooManyRequests, fmt.Sprintf("비밀번호 입력 시도가 너무 많습니다. %d초 후 다시 시도하세요.", secs))
+			return
+		}
+	}
+
 	token := chi.URLParam(r, "token")
 	rec, err := h.lookupValidShare(token)
 	if err != nil {
@@ -382,9 +426,15 @@ func (h *Handler) handlePublicUnlock(w http.ResponseWriter, r *http.Request) {
 	if rec.PasswordHash != "" {
 		ok, err := auth.VerifyPassword(req.Password, rec.PasswordHash)
 		if err != nil || !ok {
+			if h.limiter != nil {
+				h.limiter.RecordFailure(r)
+			}
 			httputil.WriteError(w, http.StatusUnauthorized, "비밀번호가 일치하지 않습니다.")
 			return
 		}
+	}
+	if h.limiter != nil {
+		h.limiter.Reset(r)
 	}
 
 	http.SetCookie(w, &http.Cookie{
@@ -399,8 +449,133 @@ func (h *Handler) handlePublicUnlock(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (h *Handler) resolveShareTarget(rec shareRecord, subRel string) (targetReal string, cleanSub string, err error) {
+	baseReal, baseCleanRel, err := h.jail.ResolveExisting(rec.RootID, rec.RelPath)
+	if err != nil {
+		return "", "", err
+	}
+	trimmed := strings.TrimSpace(subRel)
+	if trimmed == "" {
+		return baseReal, "", nil
+	}
+	if !rec.IsDir {
+		return "", "", errors.New("폴더 공유가 아닙니다")
+	}
+	if strings.ContainsRune(trimmed, '\x00') {
+		return "", "", files.ErrPathTraversal
+	}
+	normalized := strings.ReplaceAll(trimmed, "\\", "/")
+	for _, seg := range strings.Split(normalized, "/") {
+		if seg == ".." || seg == "#recycle" {
+			return "", "", files.ErrPathTraversal
+		}
+	}
+	cleaned := strings.TrimPrefix(filepath.Clean("/"+normalized), string(filepath.Separator))
+	if cleaned == "." || cleaned == "" {
+		return baseReal, "", nil
+	}
+	cleanSub = filepath.ToSlash(cleaned)
+	joinedRel := cleanSub
+	if baseCleanRel != "" {
+		joinedRel = baseCleanRel + "/" + cleanSub
+	}
+	resolvedReal, _, err := h.jail.ResolveExisting(rec.RootID, joinedRel)
+	if err != nil {
+		return "", "", err
+	}
+	sep := string(os.PathSeparator)
+	if resolvedReal != baseReal && !strings.HasPrefix(resolvedReal, baseReal+sep) {
+		return "", "", files.ErrPathTraversal
+	}
+	return resolvedReal, cleanSub, nil
+}
+
+func (h *Handler) handlePublicList(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	subRel := r.URL.Query().Get("path")
+	rec, err := h.lookupValidShare(token)
+	if err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "만료되었거나 존재하지 않는 공유 링크입니다.")
+		return
+	}
+	if !h.isShareUnlocked(r, rec.Token, rec.PasswordHash, rec.ExpiresAt) {
+		httputil.WriteError(w, http.StatusForbidden, "비밀번호 인증이 필요합니다.")
+		return
+	}
+	if !rec.IsDir {
+		httputil.WriteError(w, http.StatusBadRequest, "폴더 공유 링크가 아닙니다.")
+		return
+	}
+
+	dirReal, cleanSub, err := h.resolveShareTarget(rec, subRel)
+	if err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "폴더를 찾을 수 없습니다.")
+		return
+	}
+	info, err := os.Stat(dirReal)
+	if err != nil || !info.IsDir() {
+		httputil.WriteError(w, http.StatusBadRequest, "디렉토리 경로가 아닙니다.")
+		return
+	}
+
+	baseReal, _, err := h.jail.ResolveExisting(rec.RootID, rec.RelPath)
+	if err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "공유 폴더를 찾을 수 없습니다.")
+		return
+	}
+
+	dirEntries, err := os.ReadDir(dirReal)
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, "폴더 목록을 읽지 못했습니다.")
+		return
+	}
+
+	sep := string(os.PathSeparator)
+	items := make([]files.Entry, 0, len(dirEntries))
+	for _, de := range dirEntries {
+		name := de.Name()
+		if strings.HasPrefix(name, ".") || name == "#recycle" {
+			continue
+		}
+		candidate := filepath.Join(dirReal, name)
+		resolved, evalErr := filepath.EvalSymlinks(candidate)
+		if evalErr != nil || (resolved != baseReal && !strings.HasPrefix(resolved, baseReal+sep)) {
+			continue
+		}
+		st, statErr := os.Stat(resolved)
+		if statErr != nil {
+			continue
+		}
+		entryRel := name
+		if cleanSub != "" {
+			entryRel = cleanSub + "/" + name
+		}
+		items = append(items, files.Entry{
+			Name:    name,
+			RelPath: entryRel,
+			IsDir:   st.IsDir(),
+			Size:    st.Size(),
+			ModTime: st.ModTime().Unix(),
+			Kind:    files.ClassifyFile(name, st.IsDir()),
+		})
+	}
+
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].IsDir != items[j].IsDir {
+			return items[i].IsDir
+		}
+		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+	})
+
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
+		"relPath": cleanSub,
+		"entries": items,
+	})
+}
+
 func (h *Handler) handlePublicDownload(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
+	subRel := r.URL.Query().Get("path")
 	rec, err := h.lookupValidShare(token)
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, "만료되었거나 존재하지 않는 공유 링크입니다.")
@@ -415,7 +590,7 @@ func (h *Handler) handlePublicDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	realPath, cleanRel, err := h.jail.ResolveExisting(rec.RootID, rec.RelPath)
+	realPath, _, err := h.resolveShareTarget(rec, subRel)
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, "원본 파일을 찾을 수 없습니다.")
 		return
@@ -428,7 +603,7 @@ func (h *Handler) handlePublicDownload(w http.ResponseWriter, r *http.Request) {
 	rootCfg, _ := h.jail.Root(rec.RootID)
 	if st.IsDir() {
 		zipName := st.Name() + ".zip"
-		if cleanRel == "" {
+		if zipName == ".zip" || zipName == "/.zip" {
 			zipName = rec.RootID + ".zip"
 		}
 		files.StreamDirAsZip(w, realPath, rootCfg.Path, zipName)
@@ -447,6 +622,7 @@ func (h *Handler) handlePublicDownload(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handlePublicStream(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
+	subRel := r.URL.Query().Get("path")
 	rec, err := h.lookupValidShare(token)
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, "만료되었거나 존재하지 않는 공유 링크입니다.")
@@ -456,12 +632,27 @@ func (h *Handler) handlePublicStream(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusForbidden, "비밀번호 인증이 필요합니다.")
 		return
 	}
-	realPath, _, err := h.jail.ResolveExisting(rec.RootID, rec.RelPath)
+	realPath, _, err := h.resolveShareTarget(rec, subRel)
 	if err != nil {
-		httputil.WriteError(w, http.StatusNotFound, "영상 파일을 찾을 수 없습니다.")
+		httputil.WriteError(w, http.StatusNotFound, "파일을 찾을 수 없습니다.")
 		return
 	}
-	media.ServeVideoRange(w, r, realPath)
+	st, err := os.Stat(realPath)
+	if err != nil || st.IsDir() {
+		httputil.WriteError(w, http.StatusNotFound, "파일을 찾을 수 없습니다.")
+		return
+	}
+	if files.ClassifyFile(st.Name(), false) == "video" {
+		media.ServeVideoRange(w, r, realPath)
+		return
+	}
+	f, err := os.Open(realPath)
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, "파일을 열 수 없습니다.")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 }
 
 func (h *Handler) handlePublicSubtitle(w http.ResponseWriter, r *http.Request) {

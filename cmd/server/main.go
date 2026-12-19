@@ -105,6 +105,8 @@ func main() {
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	authSvc.StartBackground(sigCtx)
+	shareHandler.StartBackground(sigCtx)
 	wgSvc.StartBackground(sigCtx)
 	filesHandler.StartBackground(sigCtx)
 	mediaHandler.StartBackground(sigCtx)
