@@ -114,6 +114,7 @@ func main() {
 	authSvc.StartBackground(sigCtx)
 	shareHandler.StartBackground(sigCtx)
 	automationSvc.StartBackground(sigCtx)
+	notifSvc.StartBackground(sigCtx)
 	wgSvc.StartBackground(sigCtx)
 	filesHandler.StartBackground(sigCtx)
 	mediaHandler.StartBackground(sigCtx)

@@ -107,12 +107,6 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 			if deps.Monitor != nil {
 				authed.Mount("/monitor", deps.Monitor.Routes(accessTier))
 			}
-			if deps.Storage != nil {
-				authed.Mount("/storage", deps.Storage.Routes())
-			}
-			if deps.Notifications != nil {
-				authed.Mount("/notifications", deps.Notifications.Routes())
-			}
 			if deps.Workspace != nil {
 				authed.Mount("/notes", deps.Workspace.NoteRoutes())
 				authed.Mount("/bookmarks", deps.Workspace.BookmarkRoutes(deps.Auth.RequireAdmin))
@@ -120,6 +114,12 @@ func buildRouter(deps Dependencies, accessTier string) http.Handler {
 			authed.Mount("/users", deps.Auth.AdminUserRoutes())
 			authed.Group(func(adminOnly chi.Router) {
 				adminOnly.Use(deps.Auth.RequireAdmin)
+				if deps.Storage != nil {
+					adminOnly.Mount("/storage", deps.Storage.Routes())
+				}
+				if deps.Notifications != nil {
+					adminOnly.Mount("/notifications", deps.Notifications.Routes())
+				}
 				if deps.Settings != nil {
 					adminOnly.Mount("/settings", deps.Settings.AdminRoutes())
 				}

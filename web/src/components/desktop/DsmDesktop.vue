@@ -2,7 +2,15 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Activity, HardDrive, Info, Minus, Plus, X } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
-import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
+import {
+  DESKTOP_APPS,
+  DSM_APP_DRAG_MIME,
+  isValidAppId,
+  useDesktopStore,
+  type AppId,
+  type DesktopAppDefinition,
+  type DsmAppDragPayload,
+} from '../../stores/desktop'
 import { useMountsStore } from '../../stores/mounts'
 import { useSettingsStore } from '../../stores/settings'
 import { api } from '../../api/client'
@@ -113,14 +121,175 @@ onUnmounted(() => {
   if (toastTimer) clearTimeout(toastTimer)
 })
 
-const visibleDesktopApps = computed(() =>
-  DESKTOP_APPS.filter(
-    (a) =>
-      a.showOnDesktop &&
-      (!a.requiresAdmin || authStore.isAdmin) &&
-      (!a.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin)),
-  ),
-)
+const visibleDesktopApps = computed<readonly DesktopAppDefinition[]>(() => {
+  const byId = new Map<AppId, DesktopAppDefinition>()
+  for (const app of DESKTOP_APPS) {
+    if (
+      app.showOnDesktop &&
+      (!app.requiresAdmin || authStore.isAdmin) &&
+      (!app.requiresPrivate || (authStore.accessTier === 'private' && authStore.isAdmin))
+    ) {
+      byId.set(app.id, app)
+    }
+  }
+  const ordered: DesktopAppDefinition[] = []
+  for (const id of desktopStore.desktopIconIds) {
+    const def = byId.get(id)
+    if (def) ordered.push(def)
+  }
+  return ordered
+})
+
+const dragOverIconId = ref<AppId | null>(null)
+const desktopDropActive = ref(false)
+const desktopContextMenu = ref<{
+  readonly open: boolean
+  readonly x: number
+  readonly y: number
+  readonly app: DesktopAppDefinition | null
+}>({ open: false, x: 0, y: 0, app: null })
+
+function closeDesktopMenu(): void {
+  if (desktopContextMenu.value.open) {
+    desktopContextMenu.value = { open: false, x: 0, y: 0, app: null }
+  }
+}
+
+function openDesktopIconMenu(ev: MouseEvent, app: DesktopAppDefinition): void {
+  ev.preventDefault()
+  ev.stopPropagation()
+  const x = Math.min(ev.clientX, window.innerWidth - 190)
+  const y = Math.min(ev.clientY, window.innerHeight - 130)
+  desktopContextMenu.value = { open: true, x: Math.max(8, x), y: Math.max(48, y), app }
+}
+
+function openDesktopBlankMenu(ev: MouseEvent): void {
+  if (ev.target !== ev.currentTarget) return
+  ev.preventDefault()
+  const x = Math.min(ev.clientX, window.innerWidth - 190)
+  const y = Math.min(ev.clientY, window.innerHeight - 90)
+  desktopContextMenu.value = { open: true, x: Math.max(8, x), y: Math.max(48, y), app: null }
+}
+
+function readDragPayload(dt: DataTransfer | null): DsmAppDragPayload | null {
+  if (desktopStore.draggingApp) return desktopStore.draggingApp
+  if (!dt) return null
+  const raw = dt.getData(DSM_APP_DRAG_MIME)
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'appId' in parsed &&
+        'source' in parsed &&
+        isValidAppId(parsed.appId) &&
+        (parsed.source === 'desktop' || parsed.source === 'launcher')
+      ) {
+        return { source: parsed.source, appId: parsed.appId }
+      }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+function handleDesktopIconDragStart(ev: DragEvent, app: DesktopAppDefinition): void {
+  closeDesktopMenu()
+  if (ev.dataTransfer) {
+    ev.dataTransfer.setData(
+      DSM_APP_DRAG_MIME,
+      JSON.stringify({ source: 'desktop', appId: app.id }),
+    )
+    ev.dataTransfer.setData('text/plain', app.id)
+    ev.dataTransfer.effectAllowed = 'move'
+  }
+  desktopStore.setDraggingApp({ source: 'desktop', appId: app.id })
+}
+
+function handleDesktopIconDragOver(ev: DragEvent, targetApp: DesktopAppDefinition): void {
+  const payload = readDragPayload(ev.dataTransfer)
+  if (!payload) return
+  ev.preventDefault()
+  ev.stopPropagation()
+  if (ev.dataTransfer) {
+    ev.dataTransfer.dropEffect = payload.source === 'launcher' ? 'copy' : 'move'
+  }
+  dragOverIconId.value = targetApp.id
+  desktopDropActive.value = false
+}
+
+function handleDesktopIconDragLeave(targetApp: DesktopAppDefinition): void {
+  if (dragOverIconId.value === targetApp.id) {
+    dragOverIconId.value = null
+  }
+}
+
+function handleDesktopIconDrop(ev: DragEvent, targetApp: DesktopAppDefinition): void {
+  const payload = readDragPayload(ev.dataTransfer)
+  dragOverIconId.value = null
+  desktopDropActive.value = false
+  desktopStore.setDraggingApp(null)
+  if (!payload) return
+  ev.preventDefault()
+  ev.stopPropagation()
+  if (payload.source === 'launcher') {
+    desktopStore.addDesktopIcon(payload.appId, targetApp.id)
+    showToast('바탕화면에 바로가기를 추가했습니다.')
+    return
+  }
+  desktopStore.reorderDesktopIcon(payload.appId, targetApp.id)
+}
+
+function handleDesktopIconDragEnd(): void {
+  dragOverIconId.value = null
+  desktopDropActive.value = false
+  desktopStore.setDraggingApp(null)
+}
+
+function handleDesktopAreaDragOver(ev: DragEvent): void {
+  const payload = readDragPayload(ev.dataTransfer)
+  if (!payload) return
+  ev.preventDefault()
+  if (ev.dataTransfer) {
+    ev.dataTransfer.dropEffect = payload.source === 'launcher' ? 'copy' : 'move'
+  }
+  desktopDropActive.value = payload.source === 'launcher'
+}
+
+function handleDesktopAreaDragLeave(ev: DragEvent): void {
+  const current = ev.currentTarget
+  const related = ev.relatedTarget
+  if (current instanceof Node && related instanceof Node && current.contains(related)) return
+  desktopDropActive.value = false
+}
+
+function handleDesktopAreaDrop(ev: DragEvent): void {
+  const payload = readDragPayload(ev.dataTransfer)
+  dragOverIconId.value = null
+  desktopDropActive.value = false
+  desktopStore.setDraggingApp(null)
+  if (!payload) return
+  ev.preventDefault()
+  if (payload.source === 'launcher') {
+    const already = desktopStore.isOnDesktop(payload.appId)
+    desktopStore.addDesktopIcon(payload.appId)
+    showToast(already ? '아이콘을 바탕화면 끝으로 이동했습니다.' : '바탕화면에 바로가기를 추가했습니다.')
+  }
+}
+
+function handleRemoveDesktopIcon(app: DesktopAppDefinition): void {
+  closeDesktopMenu()
+  desktopStore.removeDesktopIcon(app.id)
+  showToast(`'${app.title}' 아이콘을 숨겼습니다. 상단 메인 메뉴에서 드래그해 다시 추가할 수 있습니다.`)
+}
+
+function handleResetDesktopIcons(): void {
+  closeDesktopMenu()
+  desktopStore.resetDesktopIcons()
+  showToast('바탕화면 아이콘 배치를 기본값으로 복원했습니다.')
+}
 
 function handleLaunchApp(app: DesktopAppDefinition): void {
   if (app.requiresPrivate && authStore.accessTier === 'public') {
@@ -265,25 +434,92 @@ const txSparkline = computed<string>(() =>
       @toggle-widget="handleToggleWidget"
     />
 
-    <main class="relative flex-1 overflow-hidden pt-[41px]">
+    <main
+      class="relative flex-1 overflow-hidden pt-[41px]"
+      @click="closeDesktopMenu"
+      @contextmenu="openDesktopBlankMenu"
+      @dragover="handleDesktopAreaDragOver"
+      @dragleave="handleDesktopAreaDragLeave"
+      @drop="handleDesktopAreaDrop"
+    >
+      <div
+        v-if="desktopDropActive"
+        class="pointer-events-none fixed top-[54px] left-1/2 z-[900] -translate-x-1/2 rounded-full border border-[#38bdf8]/70 bg-[#0c4a6e]/90 px-4 py-1.5 text-[12px] font-medium text-white shadow-lg backdrop-blur-md"
+      >
+        여기에 놓아 바탕화면에 바로가기 추가
+      </div>
+
       <!-- Synology DSM 7 Left-aligned Vertical-first Desktop Icon Grid -->
       <div
         class="inline-grid h-full grid-flow-col auto-cols-[102px] grid-rows-[repeat(auto-fill,114px)] content-start gap-x-1.5 gap-y-1 p-3.5"
         :class="snapshot && widgetOpen ? 'max-w-full md:max-w-[calc(100%-356px)]' : 'max-w-full'"
+        @contextmenu="openDesktopBlankMenu"
       >
-        <button
+        <div
           v-for="app in visibleDesktopApps"
           :key="app.id"
-          type="button"
-          class="group flex min-h-[106px] w-[96px] cursor-pointer flex-col items-center justify-start gap-1.5 rounded-[6px] border border-transparent px-1.5 pt-2 pb-2.5 transition-colors hover:border-white/20 hover:bg-white/14 active:bg-white/22"
+          draggable="true"
+          class="group relative flex min-h-[106px] w-[96px] cursor-pointer select-none flex-col items-center justify-start gap-1.5 rounded-[6px] border px-1.5 pt-2 pb-2.5 transition-all"
+          :class="
+            dragOverIconId === app.id
+              ? 'scale-105 border-[#38bdf8] bg-white/24 ring-2 ring-[#38bdf8]/60'
+              : 'border-transparent hover:border-white/20 hover:bg-white/14 active:bg-white/22'
+          "
           @click="handleLaunchApp(app)"
+          @contextmenu="openDesktopIconMenu($event, app)"
+          @dragstart="handleDesktopIconDragStart($event, app)"
+          @dragover="handleDesktopIconDragOver($event, app)"
+          @dragleave="handleDesktopIconDragLeave(app)"
+          @drop="handleDesktopIconDrop($event, app)"
+          @dragend="handleDesktopIconDragEnd"
         >
+          <button
+            type="button"
+            class="absolute top-1 right-1 z-10 flex h-4.5 w-4.5 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white/90 opacity-0 transition-opacity hover:bg-[#e0314b] group-hover:opacity-100"
+            title="바탕화면에서 숨기기"
+            @click.stop="handleRemoveDesktopIcon(app)"
+          >
+            <X class="h-3 w-3" />
+          </button>
           <div class="relative shrink-0 transition-transform duration-150 group-hover:scale-105">
             <DsmAppIcon :app-id="app.id" size="lg" />
           </div>
           <span class="dsm-icon-label w-full break-keep text-center text-[11.5px] leading-[1.35] font-medium text-white">
             {{ app.title }}
           </span>
+        </div>
+      </div>
+
+      <!-- Desktop Icon / Blank Area Context Menu -->
+      <div
+        v-if="desktopContextMenu.open"
+        class="fixed z-[1210] w-44 overflow-hidden rounded-[5px] border border-[#c6ced9] bg-white py-1 text-[12px] text-[#333f4d] shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
+        :style="{ left: `${desktopContextMenu.x}px`, top: `${desktopContextMenu.y}px` }"
+        @click.stop
+      >
+        <template v-if="desktopContextMenu.app">
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left hover:bg-[#eef2f6]"
+            @click="handleLaunchApp(desktopContextMenu.app); closeDesktopMenu()"
+          >
+            <span>열기</span>
+          </button>
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[#d9304f] hover:bg-[#fff0f2]"
+            @click="handleRemoveDesktopIcon(desktopContextMenu.app)"
+          >
+            <span>바탕화면에서 숨기기</span>
+          </button>
+          <div class="my-1 border-t border-[#eef2f6]" />
+        </template>
+        <button
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left hover:bg-[#eef2f6]"
+          @click="handleResetDesktopIcons"
+        >
+          <span>아이콘 기본 배치 복원</span>
         </button>
       </div>
 

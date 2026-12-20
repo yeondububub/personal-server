@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import {
   Archive,
+  Bell,
   CalendarClock,
   Check,
   Clock,
@@ -43,6 +44,7 @@ import ServicesPanel from './ServicesPanel.vue'
 import UsersPanel from './UsersPanel.vue'
 import SchedulerPanel from './SchedulerPanel.vue'
 import BackupPanel from './BackupPanel.vue'
+import NotificationPanel from './NotificationPanel.vue'
 
 type SettingsSection =
   | 'info'
@@ -50,6 +52,7 @@ type SettingsSection =
   | 'network'
   | 'firewall'
   | 'users'
+  | 'notifications'
   | 'scheduler'
   | 'backup'
   | 'branding'
@@ -547,6 +550,21 @@ watch(
           type="button"
           class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
           :class="
+            activeSection === 'notifications'
+              ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
+              : 'text-[#333f4d] hover:bg-[#f4f7fa]'
+          "
+          @click="activeSection = 'notifications'"
+        >
+          <Bell class="h-4 w-4 shrink-0" />
+          <span class="truncate">알림 (푸시 웹훅)</span>
+        </button>
+
+        <button
+          v-if="authStore.isAdmin"
+          type="button"
+          class="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[4px] px-2.5 py-2 text-left text-[12px] transition sm:w-full"
+          :class="
             activeSection === 'scheduler'
               ? 'bg-[#e7f3ff] font-semibold text-[#0086e5]'
               : 'text-[#333f4d] hover:bg-[#f4f7fa]'
@@ -683,6 +701,7 @@ watch(
       <NetworkPanel v-else-if="activeSection === 'network'" />
       <FirewallPanel v-else-if="activeSection === 'firewall'" />
       <UsersPanel v-else-if="activeSection === 'users'" />
+      <NotificationPanel v-else-if="activeSection === 'notifications'" />
       <SchedulerPanel v-else-if="activeSection === 'scheduler'" />
       <BackupPanel v-else-if="activeSection === 'backup'" />
 

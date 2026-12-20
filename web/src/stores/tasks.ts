@@ -65,6 +65,17 @@ export const useTasksStore = defineStore('tasks', () => {
     () => tasks.value.filter((t) => t.status === 'running').length,
   )
 
+  function pruneFinishedUploads(maxCompleted = 80): void {
+    let completedSeen = 0
+    uploads.value = uploads.value.filter((u) => {
+      if (u.status === 'queued' || u.status === 'uploading') {
+        return true
+      }
+      completedSeen += 1
+      return completedSeen <= maxCompleted
+    })
+  }
+
   function enqueueUploads(params: {
     readonly rootId: string
     readonly dirPath: string
@@ -95,9 +106,7 @@ export const useTasksStore = defineStore('tasks', () => {
         dirPath: params.dirPath,
       })
     }
-    if (uploads.value.length > 50) {
-      uploads.value = uploads.value.slice(0, 50)
-    }
+    pruneFinishedUploads()
     void runUploadWorker()
   }
 
@@ -135,9 +144,7 @@ export const useTasksStore = defineStore('tasks', () => {
         dirPath: targetDir,
       })
     }
-    if (uploads.value.length > 100) {
-      uploads.value = uploads.value.slice(0, 100)
-    }
+    pruneFinishedUploads()
     void runUploadWorker()
   }
 
@@ -196,6 +203,7 @@ export const useTasksStore = defineStore('tasks', () => {
           item.completedAt = Date.now()
         } finally {
           controllers.delete(next.id)
+          pruneFinishedUploads()
         }
       }
     } finally {

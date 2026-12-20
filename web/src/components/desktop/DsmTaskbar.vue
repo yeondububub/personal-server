@@ -22,7 +22,12 @@ import {
   XCircle,
 } from 'lucide-vue-next'
 import { useAuthStore } from '../../stores/auth'
-import { DESKTOP_APPS, useDesktopStore, type DesktopAppDefinition } from '../../stores/desktop'
+import {
+  DESKTOP_APPS,
+  DSM_APP_DRAG_MIME,
+  useDesktopStore,
+  type DesktopAppDefinition,
+} from '../../stores/desktop'
 import { useSettingsStore } from '../../stores/settings'
 import { useTasksStore } from '../../stores/tasks'
 import { useUiStore } from '../../stores/ui'
@@ -122,6 +127,7 @@ watch(
 )
 
 async function refreshNotifications(silent = false): Promise<void> {
+  if (!authStore.isAdmin) return
   if (!silent) notifLoading.value = true
   try {
     const res = await api.fetchNotifications()
@@ -275,6 +281,27 @@ function handleSelectApp(app: DesktopAppDefinition): void {
   emit('launchApp', app)
 }
 
+function handleLauncherDragStart(ev: DragEvent, app: DesktopAppDefinition): void {
+  if (ev.dataTransfer) {
+    ev.dataTransfer.setData(
+      DSM_APP_DRAG_MIME,
+      JSON.stringify({ source: 'launcher', appId: app.id }),
+    )
+    ev.dataTransfer.setData('text/plain', app.id)
+    ev.dataTransfer.effectAllowed = 'copyMove'
+  }
+  desktopStore.setDraggingApp({ source: 'launcher', appId: app.id })
+  // Close launcher overlay after browser captures drag preview so desktop drop target is exposed.
+  setTimeout(() => {
+    launcherOpen.value = false
+    searchQuery.value = ''
+  }, 0)
+}
+
+function handleLauncherDragEnd(): void {
+  desktopStore.setDraggingApp(null)
+}
+
 function handleOpenSettings(): void {
   closeAllMenus()
   desktopStore.openWindow({ title: '설정', payload: { kind: 'settings' } })
@@ -302,7 +329,7 @@ function handleLauncherSearchEnter(): void {
 function handleTaskbarIconAuxClick(ev: MouseEvent, winId: string): void {
   if (ev.button === 1) {
     ev.preventDefault()
-    desktopStore.closeWindow(winId)
+    void desktopStore.requestCloseWindow(winId)
   }
 }
 
@@ -419,6 +446,7 @@ async function handlePasswordSave(): Promise<void> {
 
       <!-- 6. Storage Manager shortcut -->
       <button
+        v-if="authStore.isAdmin"
         type="button"
         class="flex h-full w-10 cursor-pointer items-center justify-center text-white/85 transition-colors hover:bg-white/15 hover:text-white"
         title="저장소 관리자"
@@ -451,6 +479,7 @@ async function handlePasswordSave(): Promise<void> {
 
       <!-- 8. Notifications Center -->
       <button
+        v-if="authStore.isAdmin"
         type="button"
         class="relative flex h-full w-10 cursor-pointer items-center justify-center text-white/85 transition-colors hover:bg-white/15 hover:text-white"
         :class="{ 'bg-white/22 text-white': notifOpen }"
@@ -858,8 +887,11 @@ async function handlePasswordSave(): Promise<void> {
             v-for="app in filteredApps"
             :key="app.id"
             type="button"
-            class="group flex cursor-pointer flex-col items-center gap-2 rounded-[6px] px-2 py-3 text-center transition-colors hover:bg-white/12 active:bg-white/18"
+            draggable="true"
+            class="group flex cursor-grab flex-col items-center gap-2 rounded-[6px] px-2 py-3 text-center transition-colors hover:bg-white/12 active:cursor-grabbing active:bg-white/18"
             @click="handleSelectApp(app)"
+            @dragstart="handleLauncherDragStart($event, app)"
+            @dragend="handleLauncherDragEnd"
           >
             <div class="relative transition-transform duration-150 group-hover:scale-105">
               <DsmAppIcon :app-id="app.id" size="lg" />
@@ -868,6 +900,10 @@ async function handlePasswordSave(): Promise<void> {
               <div class="break-keep text-[12px] leading-snug font-medium text-white">{{ app.title }}</div>
             </div>
           </button>
+        </div>
+
+        <div class="border-t border-white/10 bg-black/15 px-4 py-2 text-[11px] text-white/60">
+          아이콘을 바탕화면으로 드래그하면 바로가기를 추가할 수 있습니다.
         </div>
       </div>
     </div>

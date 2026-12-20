@@ -1,6 +1,7 @@
 package notifications
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net/http"
@@ -26,10 +27,13 @@ type Notification struct {
 }
 
 type Service struct {
-	db      *sql.DB
-	monitor *monitor.Service
-	mu      sync.Mutex
-	lastChk time.Time
+	db              *sql.DB
+	monitor         *monitor.Service
+	mu              sync.Mutex
+	lastChk         time.Time
+	bgOnce          sync.Once
+	telegramAPIBase string
+	httpClient      *http.Client
 }
 
 func NewService(conn *sql.DB, monitorSvc *monitor.Service) *Service {
@@ -47,6 +51,23 @@ func NewService(conn *sql.DB, monitorSvc *monitor.Service) *Service {
 	return s
 }
 
+func (s *Service) StartBackground(ctx context.Context) {
+	s.bgOnce.Do(func() {
+		go func() {
+			ticker := time.NewTicker(1 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					s.syncSystemEvents()
+				}
+			}
+		}()
+	})
+}
+
 func (s *Service) Routes() chi.Router {
 	r := chi.NewRouter()
 	r.Get("/", s.handleList)
@@ -54,34 +75,53 @@ func (s *Service) Routes() chi.Router {
 	r.Post("/{id}/read", s.handleMarkRead)
 	r.Delete("/{id}", s.handleDelete)
 	r.Delete("/", s.handleClearAll)
+	r.Get("/webhooks", s.handleGetWebhooks)
+	r.Put("/webhooks", s.handleSaveWebhooks)
+	r.Post("/webhooks/test", s.handleTestWebhooks)
 	return r
 }
 
 func (s *Service) Add(dedupeKey, level, category, title, message string) {
-	if level != "warning" && level != "critical" {
+	if level == "error" {
+		level = "critical"
+	} else if level != "warning" && level != "critical" {
 		level = "info"
 	}
-	if category != "security" && category != "storage" {
+	if category != "security" && category != "storage" && category != "scheduler" {
 		category = "system"
 	}
 	now := time.Now().Unix()
+	var inserted bool
 	if strings.TrimSpace(dedupeKey) != "" {
-		_, _ = s.db.Exec(
+		res, err := s.db.Exec(
 			`INSERT OR IGNORE INTO notifications (dedupe_key, level, category, title, message, read, created_at)
 			 VALUES (?, ?, ?, ?, ?, 0, ?)`,
 			dedupeKey, level, category, title, message, now,
 		)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				inserted = true
+			}
+		}
 	} else {
-		_, _ = s.db.Exec(
+		res, err := s.db.Exec(
 			`INSERT INTO notifications (dedupe_key, level, category, title, message, read, created_at)
 			 VALUES ('', ?, ?, ?, ?, 0, ?)`,
 			level, category, title, message, now,
 		)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				inserted = true
+			}
+		}
 	}
 	_, _ = s.db.Exec(
 		`DELETE FROM notifications
 		 WHERE id NOT IN (SELECT id FROM notifications ORDER BY created_at DESC, id DESC LIMIT 300)`,
 	)
+	if inserted {
+		s.dispatchPushAsync(level, category, title, message)
+	}
 }
 
 func (s *Service) syncSystemEvents() {
@@ -128,7 +168,7 @@ func (s *Service) syncSystemEvents() {
 				level = "critical"
 			}
 			msg := fmt.Sprintf("%s (%s) · %s", userLabel, f.ip, f.reason)
-			_, _ = s.db.Exec(
+			res, execErr := s.db.Exec(
 				`INSERT OR IGNORE INTO notifications (dedupe_key, level, category, title, message, read, created_at)
 				 VALUES (?, ?, 'security', '로그인 실패 감지', ?, 0, ?)`,
 				fmt.Sprintf("login-fail:%d", f.id),
@@ -136,6 +176,11 @@ func (s *Service) syncSystemEvents() {
 				msg,
 				f.createdAt,
 			)
+			if execErr == nil {
+				if n, _ := res.RowsAffected(); n > 0 && time.Now().Unix()-f.createdAt <= 600 {
+					s.dispatchPushAsync(level, "security", "로그인 실패 감지", msg)
+				}
+			}
 		}
 	}
 

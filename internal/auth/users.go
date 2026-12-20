@@ -51,14 +51,26 @@ func (s *Service) CheckMountPermission(userID int64, role, rootID string) (canRe
 	if role == "admin" {
 		return true, true
 	}
+	now := time.Now()
+	s.cacheMu.RLock()
+	cached, ok := s.permCache[userID]
 	var perm string
-	err := s.db.QueryRow(
-		`SELECT permission FROM user_mount_permissions WHERE user_id = ? AND root_id = ?`,
-		userID,
-		rootID,
-	).Scan(&perm)
-	if err != nil {
-		return false, false
+	if ok && now.Before(cached.cachedUntil) {
+		perm = cached.perms[rootID]
+		s.cacheMu.RUnlock()
+	} else {
+		s.cacheMu.RUnlock()
+		loaded := s.userPermissionsMap(userID)
+		perm = loaded[rootID]
+		s.cacheMu.Lock()
+		if len(s.permCache) > 256 {
+			clear(s.permCache)
+		}
+		s.permCache[userID] = cachedPermsEntry{
+			perms:       loaded,
+			cachedUntil: now.Add(authCacheTTL),
+		}
+		s.cacheMu.Unlock()
 	}
 	switch perm {
 	case "rw":
@@ -297,6 +309,7 @@ func (s *Service) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.invalidateAuthCaches()
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -361,6 +374,7 @@ func (s *Service) handleSetUserPermissions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	s.invalidateAuthCaches()
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"permissions": s.userPermissionsMap(targetID),
@@ -396,5 +410,6 @@ func (s *Service) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "사용자 삭제에 실패했습니다.")
 		return
 	}
+	s.invalidateAuthCaches()
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

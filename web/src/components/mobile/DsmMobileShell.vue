@@ -122,7 +122,7 @@ function switchTab(tab: MobileTab): void {
 
 function closeOverlayWindow(): void {
   if (activeOverlayWindow.value) {
-    desktopStore.closeWindow(activeOverlayWindow.value.id)
+    void desktopStore.requestCloseWindow(activeOverlayWindow.value.id)
   }
 }
 
@@ -161,6 +161,7 @@ function launchMobileApp(app: DesktopAppDefinition): void {
 }
 
 async function refreshNotifications(): Promise<void> {
+  if (!authStore.isAdmin) return
   try {
     const res = await api.fetchNotifications()
     notifications.value = res.notifications
@@ -274,6 +275,7 @@ onUnmounted(() => {
 
         <!-- Notifications -->
         <button
+          v-if="authStore.isAdmin"
           type="button"
           class="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full"
           :class="

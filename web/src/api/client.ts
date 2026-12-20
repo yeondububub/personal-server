@@ -3,12 +3,14 @@ import type {
   BackupMode,
   BackupSnapshotItem,
   FileRequestItem,
+  NotificationWebhookConfig,
   PublicRequestState,
   QuickNoteItem,
   QuickNoteKind,
   ScheduledTaskItem,
   ScheduledTaskKind,
   ServiceBookmarkItem,
+  WebhookMinLevel,
 } from '../types/features'
 import {
   extractErrorMessage,
@@ -1583,5 +1585,60 @@ export const api = {
 
   async deleteServiceBookmark(id: number): Promise<void> {
     await requestJSON(`/api/bookmarks/${id}`, { method: 'DELETE' })
+  },
+
+  // --- Notifications: External Push Webhooks (Discord / Telegram) ---
+  async fetchNotificationWebhooks(): Promise<NotificationWebhookConfig> {
+    const raw = await requestJSON('/api/notifications/webhooks')
+    if (!isRecord(raw)) {
+      return {
+        enabled: false,
+        minLevel: 'warning',
+        discordEnabled: false,
+        discordWebhookUrl: '',
+        telegramEnabled: false,
+        telegramBotToken: '',
+        telegramChatId: '',
+      }
+    }
+    const minLevel: WebhookMinLevel =
+      raw.minLevel === 'info' || raw.minLevel === 'critical' ? raw.minLevel : 'warning'
+    return {
+      enabled: Boolean(raw.enabled),
+      minLevel,
+      discordEnabled: Boolean(raw.discordEnabled),
+      discordWebhookUrl: typeof raw.discordWebhookUrl === 'string' ? raw.discordWebhookUrl : '',
+      telegramEnabled: Boolean(raw.telegramEnabled),
+      telegramBotToken: typeof raw.telegramBotToken === 'string' ? raw.telegramBotToken : '',
+      telegramChatId: typeof raw.telegramChatId === 'string' ? raw.telegramChatId : '',
+    }
+  },
+
+  async saveNotificationWebhooks(cfg: NotificationWebhookConfig): Promise<NotificationWebhookConfig> {
+    const raw = await requestJSON('/api/notifications/webhooks', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    })
+    if (!isRecord(raw)) return cfg
+    const minLevel: WebhookMinLevel =
+      raw.minLevel === 'info' || raw.minLevel === 'critical' ? raw.minLevel : 'warning'
+    return {
+      enabled: Boolean(raw.enabled),
+      minLevel,
+      discordEnabled: Boolean(raw.discordEnabled),
+      discordWebhookUrl: typeof raw.discordWebhookUrl === 'string' ? raw.discordWebhookUrl : '',
+      telegramEnabled: Boolean(raw.telegramEnabled),
+      telegramBotToken: typeof raw.telegramBotToken === 'string' ? raw.telegramBotToken : '',
+      telegramChatId: typeof raw.telegramChatId === 'string' ? raw.telegramChatId : '',
+    }
+  },
+
+  async testNotificationWebhooks(cfg: NotificationWebhookConfig): Promise<void> {
+    await requestJSON('/api/notifications/webhooks/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    })
   },
 }

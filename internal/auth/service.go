@@ -62,12 +62,30 @@ type LoginHistoryEntry struct {
 	CreatedAt   int64  `json:"createdAt"`
 }
 
+type cachedSessionEntry struct {
+	user        User
+	sessionID   string
+	expiresAt   int64
+	cachedUntil time.Time
+}
+
+type cachedPermsEntry struct {
+	perms       map[string]string
+	cachedUntil time.Time
+}
+
+const authCacheTTL = 30 * time.Second
+
 type Service struct {
 	db           *sql.DB
 	cookieSecure bool
 	sessionTTL   time.Duration
 	limiter      *LoginLimiter
 	bgOnce       sync.Once
+
+	cacheMu      sync.RWMutex
+	sessionCache map[string]cachedSessionEntry
+	permCache    map[int64]cachedPermsEntry
 }
 
 func NewService(conn *sql.DB, cfg config.Config) (*Service, error) {
@@ -76,6 +94,8 @@ func NewService(conn *sql.DB, cfg config.Config) (*Service, error) {
 		cookieSecure: cfg.Server.CookieSecure,
 		sessionTTL:   time.Duration(cfg.Auth.SessionTTLHours) * time.Hour,
 		limiter:      NewLoginLimiter(5, 5*time.Minute),
+		sessionCache: make(map[string]cachedSessionEntry),
+		permCache:    make(map[int64]cachedPermsEntry),
 	}
 	if err := svc.ensureInitialAdmin(cfg.Auth.InitialAdminUsername, cfg.Auth.InitialAdminPassword); err != nil {
 		return nil, err
@@ -83,8 +103,29 @@ func NewService(conn *sql.DB, cfg config.Config) (*Service, error) {
 	return svc, nil
 }
 
+func (s *Service) invalidateAuthCaches() {
+	s.cacheMu.Lock()
+	clear(s.sessionCache)
+	clear(s.permCache)
+	s.cacheMu.Unlock()
+}
+
 func (s *Service) CleanupExpiredSessions() {
 	_, _ = s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, time.Now().Unix())
+	s.cacheMu.Lock()
+	now := time.Now()
+	nowUnix := now.Unix()
+	for k, v := range s.sessionCache {
+		if v.expiresAt <= nowUnix || now.After(v.cachedUntil) {
+			delete(s.sessionCache, k)
+		}
+	}
+	for k, v := range s.permCache {
+		if now.After(v.cachedUntil) {
+			delete(s.permCache, k)
+		}
+	}
+	s.cacheMu.Unlock()
 }
 
 func (s *Service) StartBackground(ctx context.Context) {
@@ -263,20 +304,29 @@ func (s *Service) authenticateWithSession(r *http.Request) (User, string, error)
 	if err != nil || cookie.Value == "" {
 		return User{}, "", errors.New("missing session")
 	}
-	now := time.Now().Unix()
+	nowTime := time.Now()
+	now := nowTime.Unix()
 	tokenHash := hashToken(cookie.Value)
+
+	s.cacheMu.RLock()
+	cached, ok := s.sessionCache[tokenHash]
+	s.cacheMu.RUnlock()
+	if ok && cached.expiresAt > now && nowTime.Before(cached.cachedUntil) {
+		return cached.user, cached.sessionID, nil
+	}
 
 	var u User
 	var sessionID string
 	var lastSeen int64
+	var expiresAt int64
 	err = s.db.QueryRow(
-		`SELECT u.id, u.username, u.role, s.id, s.last_seen_at
+		`SELECT u.id, u.username, u.role, s.id, s.last_seen_at, s.expires_at
 		 FROM sessions s
 		 JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ? AND s.expires_at > ?`,
 		tokenHash,
 		now,
-	).Scan(&u.ID, &u.Username, &u.Role, &sessionID, &lastSeen)
+	).Scan(&u.ID, &u.Username, &u.Role, &sessionID, &lastSeen, &expiresAt)
 	if err != nil {
 		return User{}, "", errors.New("invalid or expired session")
 	}
@@ -286,6 +336,19 @@ func (s *Service) authenticateWithSession(r *http.Request) (User, string, error)
 	if now-lastSeen >= 60 {
 		_, _ = s.db.Exec(`UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`, now, tokenHash)
 	}
+
+	s.cacheMu.Lock()
+	if len(s.sessionCache) > 512 {
+		clear(s.sessionCache)
+	}
+	s.sessionCache[tokenHash] = cachedSessionEntry{
+		user:        u,
+		sessionID:   sessionID,
+		expiresAt:   expiresAt,
+		cachedUntil: nowTime.Add(authCacheTTL),
+	}
+	s.cacheMu.Unlock()
+
 	return u, sessionID, nil
 }
 
@@ -443,7 +506,11 @@ func (s *Service) HandleLogin(accessTier string) http.HandlerFunc {
 
 func (s *Service) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
-		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, hashToken(cookie.Value))
+		th := hashToken(cookie.Value)
+		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, th)
+		s.cacheMu.Lock()
+		delete(s.sessionCache, th)
+		s.cacheMu.Unlock()
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
@@ -517,6 +584,7 @@ func (s *Service) HandleChangePassword(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "비밀번호 변경에 실패했습니다.")
 		return
 	}
+	s.invalidateAuthCaches()
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -581,6 +649,7 @@ func (s *Service) HandleRevokeSession(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusNotFound, "세션을 찾을 수 없습니다.")
 		return
 	}
+	s.invalidateAuthCaches()
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"revokedSelf": targetID == sessionIDFromContext(r.Context()),
@@ -600,6 +669,7 @@ func (s *Service) HandleRevokeOtherSessions(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	affected, _ := res.RowsAffected()
+	s.invalidateAuthCaches()
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"revokedCount": affected,
@@ -607,16 +677,32 @@ func (s *Service) HandleRevokeOtherSessions(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Service) HandleLoginHistory(w http.ResponseWriter, r *http.Request) {
-	if _, ok := UserFromContext(r.Context()); !ok {
+	u, ok := UserFromContext(r.Context())
+	if !ok {
 		httputil.WriteError(w, http.StatusUnauthorized, "로그인이 필요합니다.")
 		return
 	}
-	rows, err := s.db.Query(
-		`SELECT id, username, ip_address, user_agent, access_tier, success, reason, created_at
-		 FROM login_history
-		 ORDER BY created_at DESC, id DESC
-		 LIMIT 50`,
+	var (
+		rows *sql.Rows
+		err  error
 	)
+	if u.Role == "admin" {
+		rows, err = s.db.Query(
+			`SELECT id, username, ip_address, user_agent, access_tier, success, reason, created_at
+			 FROM login_history
+			 ORDER BY created_at DESC, id DESC
+			 LIMIT 50`,
+		)
+	} else {
+		rows, err = s.db.Query(
+			`SELECT id, username, ip_address, user_agent, access_tier, success, reason, created_at
+			 FROM login_history
+			 WHERE user_id = ?
+			 ORDER BY created_at DESC, id DESC
+			 LIMIT 50`,
+			u.ID,
+		)
+	}
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "로그인 이력을 불러오지 못했습니다.")
 		return

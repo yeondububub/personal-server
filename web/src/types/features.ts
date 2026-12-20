@@ -86,3 +86,16 @@ export interface ServiceBookmarkItem {
   readonly sortOrder: number
   readonly createdAt: number
 }
+
+export type WebhookMinLevel = 'info' | 'warning' | 'critical'
+
+export interface NotificationWebhookConfig {
+  readonly enabled: boolean
+  readonly minLevel: WebhookMinLevel
+  readonly discordEnabled: boolean
+  readonly discordWebhookUrl: string
+  readonly telegramEnabled: boolean
+  readonly telegramBotToken: string
+  readonly telegramChatId: string
+}
+

@@ -223,7 +223,7 @@ function startResize(ev: PointerEvent, dir: ResizeDirection): void {
             type="button"
             class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] text-[#7f8c9a] transition-colors hover:bg-[#e0314b] hover:text-white"
             title="닫기"
-            @click="desktopStore.closeWindow(win.id)"
+            @click="void desktopStore.requestCloseWindow(win.id)"
           >
             <X class="h-3.5 w-3.5" />
           </button>

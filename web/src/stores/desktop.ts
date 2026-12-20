@@ -171,6 +171,7 @@ export const DESKTOP_APPS: readonly DesktopAppDefinition[] = [
     title: '저장소 관리자',
     subtitle: '디스크 베이 · 볼륨 · S.M.A.R.T. 상태',
     requiresPrivate: false,
+    requiresAdmin: true,
     showOnDesktop: true,
     defaultWidth: 920,
     defaultHeight: 610,
@@ -238,10 +239,113 @@ export interface WindowInstance {
 }
 
 const WINDOW_BASE_Z_INDEX = 20
+const DESKTOP_ICONS_STORAGE_KEY = 'ps_desktop_icons_v1'
+
+export const DSM_APP_DRAG_MIME = 'application/x-dsm-app'
+
+export interface DsmAppDragPayload {
+  readonly source: 'desktop' | 'launcher'
+  readonly appId: AppId
+}
+
+export function isValidAppId(val: unknown): val is AppId {
+  return typeof val === 'string' && DESKTOP_APPS.some((a) => a.id === val)
+}
+
+function defaultDesktopIconIds(): AppId[] {
+  return DESKTOP_APPS.filter((a) => a.showOnDesktop).map((a) => a.id)
+}
+
+function loadSavedDesktopIconIds(): AppId[] {
+  if (typeof window === 'undefined') return defaultDesktopIconIds()
+  try {
+    const raw = window.localStorage.getItem(DESKTOP_ICONS_STORAGE_KEY)
+    if (!raw) return defaultDesktopIconIds()
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return defaultDesktopIconIds()
+    const valid = parsed.filter((item): item is AppId => isValidAppId(item))
+    const unique: AppId[] = []
+    for (const id of valid) {
+      if (!unique.includes(id)) unique.push(id)
+    }
+    return unique
+  } catch {
+    return defaultDesktopIconIds()
+  }
+}
+
+function saveDesktopIconIds(ids: readonly AppId[]): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(DESKTOP_ICONS_STORAGE_KEY, JSON.stringify(ids))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export const useDesktopStore = defineStore('desktop', () => {
   const windows = ref<WindowInstance[]>([])
   const counter = ref(1)
+  const desktopIconIds = ref<AppId[]>(loadSavedDesktopIconIds())
+  const draggingApp = ref<DsmAppDragPayload | null>(null)
+  const closeGuards = new Map<string, () => Promise<boolean>>()
+
+  function setWindowCloseGuard(windowId: string, guard: (() => Promise<boolean>) | null): void {
+    if (guard) {
+      closeGuards.set(windowId, guard)
+    } else {
+      closeGuards.delete(windowId)
+    }
+  }
+
+  function setDraggingApp(payload: DsmAppDragPayload | null): void {
+    draggingApp.value = payload
+  }
+
+  function isOnDesktop(appId: AppId): boolean {
+    return desktopIconIds.value.includes(appId)
+  }
+
+  function addDesktopIcon(appId: AppId, beforeId?: AppId): void {
+    const next = desktopIconIds.value.filter((id) => id !== appId)
+    if (beforeId) {
+      const idx = next.indexOf(beforeId)
+      if (idx !== -1) {
+        next.splice(idx, 0, appId)
+      } else {
+        next.push(appId)
+      }
+    } else {
+      next.push(appId)
+    }
+    desktopIconIds.value = next
+    saveDesktopIconIds(next)
+  }
+
+  function reorderDesktopIcon(fromId: AppId, toId: AppId): void {
+    if (fromId === toId) return
+    const next = desktopIconIds.value.slice()
+    const fromIdx = next.indexOf(fromId)
+    const toIdx = next.indexOf(toId)
+    if (fromIdx === -1 || toIdx === -1) return
+    const [moved] = next.splice(fromIdx, 1)
+    if (!moved) return
+    next.splice(toIdx, 0, moved)
+    desktopIconIds.value = next
+    saveDesktopIconIds(next)
+  }
+
+  function removeDesktopIcon(appId: AppId): void {
+    const next = desktopIconIds.value.filter((id) => id !== appId)
+    desktopIconIds.value = next
+    saveDesktopIconIds(next)
+  }
+
+  function resetDesktopIcons(): void {
+    const next = defaultDesktopIconIds()
+    desktopIconIds.value = next
+    saveDesktopIconIds(next)
+  }
 
   function normalizeWindowZIndices(topWindowId?: string): void {
     const ordered = [...windows.value].sort((a, b) => a.zIndex - b.zIndex)
@@ -378,8 +482,18 @@ export const useDesktopStore = defineStore('desktop', () => {
   }
 
   function closeWindow(windowId: string): void {
+    closeGuards.delete(windowId)
     windows.value = windows.value.filter((w) => w.id !== windowId)
     normalizeWindowZIndices()
+  }
+
+  async function requestCloseWindow(windowId: string): Promise<void> {
+    const guard = closeGuards.get(windowId)
+    if (guard) {
+      const ok = await guard()
+      if (!ok) return
+    }
+    closeWindow(windowId)
   }
 
   function toggleMinimize(windowId: string): void {
@@ -438,15 +552,26 @@ export const useDesktopStore = defineStore('desktop', () => {
   }
 
   function resetAll(): void {
+    closeGuards.clear()
     windows.value = []
   }
 
   return {
     windows,
     activeWindowId,
+    desktopIconIds,
+    draggingApp,
+    setDraggingApp,
+    isOnDesktop,
+    addDesktopIcon,
+    reorderDesktopIcon,
+    removeDesktopIcon,
+    resetDesktopIcons,
     openWindow,
     focusWindow,
     closeWindow,
+    requestCloseWindow,
+    setWindowCloseGuard,
     toggleMinimize,
     minimizeWindow,
     toggleShowDesktop,

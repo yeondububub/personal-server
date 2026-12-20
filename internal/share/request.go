@@ -362,6 +362,12 @@ func (h *Handler) handlePublicRequestUpload(w http.ResponseWriter, r *http.Reque
 	if maxPerFile <= 0 {
 		maxPerFile = 2 * 1024 * 1024 * 1024 // 2GB safety cap
 	}
+	const maxTotalStream int64 = 4 * 1024 * 1024 * 1024 // 4GB hard cap per upload request
+	streamCap := maxPerFile*8 + (16 << 20)
+	if streamCap <= 0 || streamCap > maxTotalStream {
+		streamCap = maxTotalStream
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, streamCap)
 
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -376,6 +382,11 @@ func (h *Handler) handlePublicRequestUpload(w http.ResponseWriter, r *http.Reque
 			break
 		}
 		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				httputil.WriteError(w, http.StatusRequestEntityTooLarge, "업로드 요청 전체 크기가 허용 한도를 초과했습니다.")
+				return
+			}
 			httputil.WriteError(w, http.StatusBadRequest, "업로드 스트림 읽기 오류")
 			return
 		}
@@ -397,6 +408,11 @@ func (h *Handler) handlePublicRequestUpload(w http.ResponseWriter, r *http.Reque
 		_ = part.Close()
 		if copyErr != nil {
 			_ = os.Remove(tmpName)
+			var maxErr *http.MaxBytesError
+			if errors.As(copyErr, &maxErr) {
+				httputil.WriteError(w, http.StatusRequestEntityTooLarge, "업로드 요청 크기가 허용 한도를 초과했습니다.")
+				return
+			}
 			httputil.WriteError(w, http.StatusInternalServerError, "파일 저장 중 오류가 발생했습니다.")
 			return
 		}

@@ -54,9 +54,33 @@ type Handler struct {
 	bgOnce        sync.Once
 }
 
-func NewHandler(conn *sql.DB, jail *files.Jail, publicBaseURL string, cookieSecure bool) (*Handler, error) {
+func loadOrCreateHMACKey(conn *sql.DB) ([]byte, error) {
+	if conn != nil {
+		var savedHex string
+		if err := conn.QueryRow(`SELECT value FROM app_settings WHERE key = 'share_hmac_secret'`).Scan(&savedHex); err == nil {
+			if decoded, decErr := hex.DecodeString(strings.TrimSpace(savedHex)); decErr == nil && len(decoded) >= 32 {
+				return decoded, nil
+			}
+		}
+	}
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
+		return nil, err
+	}
+	if conn != nil {
+		_, _ = conn.Exec(
+			`INSERT INTO app_settings (key, value, updated_at) VALUES ('share_hmac_secret', ?, ?)
+			 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+			hex.EncodeToString(secret),
+			time.Now().Unix(),
+		)
+	}
+	return secret, nil
+}
+
+func NewHandler(conn *sql.DB, jail *files.Jail, publicBaseURL string, cookieSecure bool) (*Handler, error) {
+	secret, err := loadOrCreateHMACKey(conn)
+	if err != nil {
 		return nil, err
 	}
 	return &Handler{
