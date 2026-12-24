@@ -140,7 +140,7 @@ const openMenu = ref<ToolbarMenu>('none')
 const contextMenuRef = ref<HTMLDivElement | null>(null)
 const contextMenu = ref<ContextMenuState>({ open: false, x: 0, y: 0, mode: 'blank' })
 
-// Advanced search state
+// Advanced / recursive search state
 const advSearchOpen = ref(false)
 const advSearchActive = ref(false)
 const advSearchTruncated = ref(false)
@@ -152,6 +152,8 @@ const advMaxSizeMB = ref('')
 const advFromDate = ref('')
 const advToDate = ref('')
 const advRecursive = ref(true)
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let searchGeneration = 0
 
 // Clipboard (Copy / Cut / Paste)
 const clipboard = ref<{
@@ -344,7 +346,7 @@ function toggleHiddenFiles(): void {
 
 const visibleEntries = computed<readonly FileEntry[]>(() => {
   const baseList = advSearchActive.value ? advSearchEntries.value : entries.value
-  const q = searchQuery.value.trim().toLowerCase()
+  const q = advSearchActive.value ? '' : searchQuery.value.trim().toLowerCase()
   const filtered = baseList.filter((entry) => {
     if (!showHiddenFiles.value && isHiddenEntry(entry)) {
       return false
@@ -398,16 +400,37 @@ function closePopups(): void {
   }
 }
 
+function hasAdvancedFilters(): boolean {
+  return (
+    advKeyword.value.trim() !== '' ||
+    advKind.value !== 'all' ||
+    advMinSizeMB.value.trim() !== '' ||
+    advMaxSizeMB.value.trim() !== '' ||
+    advFromDate.value !== '' ||
+    advToDate.value !== ''
+  )
+}
+
 async function runAdvancedSearch(): Promise<void> {
   if (!currentRootId.value) return
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
   advSearchOpen.value = false
+  const keyword = advKeyword.value.trim() || searchQuery.value.trim()
+  if (!keyword && !hasAdvancedFilters()) {
+    exitAdvancedSearch()
+    return
+  }
+  const gen = ++searchGeneration
   loading.value = true
   errorMessage.value = ''
   try {
     const res = await api.searchFiles({
       rootId: currentRootId.value,
       basePath: currentRelPath.value,
-      keyword: advKeyword.value.trim() || searchQuery.value.trim(),
+      keyword,
       kind: advKind.value,
       minSizeMB: advMinSizeMB.value.trim(),
       maxSizeMB: advMaxSizeMB.value.trim(),
@@ -415,21 +438,31 @@ async function runAdvancedSearch(): Promise<void> {
       toDate: advToDate.value,
       recursive: advRecursive.value,
     })
+    if (gen !== searchGeneration) return
     advSearchEntries.value = res.entries
     advSearchTruncated.value = res.truncated
     advSearchActive.value = true
     selectedPaths.value = []
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '고급 검색에 실패했습니다.'
+    if (gen !== searchGeneration) return
+    errorMessage.value = err instanceof Error ? err.message : '검색에 실패했습니다.'
   } finally {
-    loading.value = false
+    if (gen === searchGeneration) {
+      loading.value = false
+    }
   }
 }
 
 function exitAdvancedSearch(): void {
+  searchGeneration += 1
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
   advSearchActive.value = false
   advSearchEntries.value = []
   advSearchTruncated.value = false
+  searchQuery.value = ''
   advKeyword.value = ''
   advKind.value = 'all'
   advMinSizeMB.value = ''
@@ -438,6 +471,28 @@ function exitAdvancedSearch(): void {
   advToDate.value = ''
   advRecursive.value = true
 }
+
+watch(searchQuery, (next) => {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+  const trimmed = next.trim()
+  if (!trimmed) {
+    if (advSearchActive.value && !hasAdvancedFilters()) {
+      advSearchActive.value = false
+      advSearchEntries.value = []
+      advSearchTruncated.value = false
+      searchGeneration += 1
+    }
+    return
+  }
+  if (!currentRootId.value) return
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = null
+    void runAdvancedSearch()
+  }, 280)
+})
 
 function copySelectionToClipboard(mode: 'copy' | 'cut'): void {
   closePopups()
@@ -1110,6 +1165,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('pointerdown', handleGlobalPointerDown)
   if (unsubscribeFilesChanged) {
@@ -1992,10 +2051,10 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
             @keydown.enter="runAdvancedSearch"
           />
           <button
-            v-if="searchQuery"
+            v-if="searchQuery || advSearchActive"
             type="button"
             class="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-[#94a3b8] hover:text-[#4b5563]"
-            @click="searchQuery = ''"
+            @click="exitAdvancedSearch"
           >
             <X class="h-3 w-3" />
           </button>
@@ -2401,13 +2460,13 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
         </div>
       </div>
 
-      <!-- Advanced Search Active Banner -->
+      <!-- Recursive / Advanced Search Active Banner -->
       <div
         v-if="advSearchActive"
         class="flex items-center justify-between gap-2 border-b border-[#b6dcfb] bg-[#e7f3ff] px-3.5 py-1.5 text-[12px] text-[#005fa8]"
       >
         <span class="truncate font-medium">
-          고급 검색 결과 {{ advSearchEntries.length }}건
+          하위 폴더 포함 검색 결과 {{ visibleEntries.length }}건
           <template v-if="advSearchTruncated"> (상위 300건만 표시)</template>
         </span>
         <button type="button" class="dsm-btn !h-6 !px-2 !text-[11px]" @click="exitAdvancedSearch">
@@ -2569,9 +2628,16 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                     <div
                       class="truncate"
                       :class="uiStore.isMobileLayout ? 'text-[13.5px] font-medium text-[#1e293b]' : ''"
-                      :title="entry.name"
+                      :title="entry.relPath"
                     >
                       {{ entry.name }}
+                    </div>
+                    <div
+                      v-if="advSearchActive && parentRelOf(entry.relPath)"
+                      class="truncate font-mono text-[10.5px] text-[#64748b]"
+                      :title="parentRelOf(entry.relPath)"
+                    >
+                      {{ parentRelOf(entry.relPath) }}
                     </div>
                     <div
                       v-if="uiStore.isMobileLayout"
@@ -2710,6 +2776,13 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                   :title="entry.name"
                 >
                   {{ entry.name }}
+                </div>
+                <div
+                  v-if="advSearchActive && parentRelOf(entry.relPath)"
+                  class="truncate text-[10px] text-[#0074cc]"
+                  :title="parentRelOf(entry.relPath)"
+                >
+                  /{{ parentRelOf(entry.relPath) }}
                 </div>
                 <div class="truncate text-[10.5px] tabular-nums text-[#64748b]">
                   {{ entry.isDir ? '폴더' : `${formatBytes(entry.size)} · ${fileTypeLabel(entry)}` }}

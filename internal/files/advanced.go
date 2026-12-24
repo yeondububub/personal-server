@@ -139,7 +139,6 @@ func (h *Handler) handleSearch(accessTier string) http.HandlerFunc {
 			writeJailError(w, err)
 			return
 		}
-		rootCfg, _ := h.jail.Root(rootID)
 		searchingRecycle := isRecycleRel(cleanBase)
 
 		hits := make([]Entry, 0)
@@ -164,11 +163,14 @@ func (h *Handler) handleSearch(accessTier string) http.HandlerFunc {
 				return filepath.SkipDir
 			}
 
-			relFromRoot, relErr := filepath.Rel(rootCfg.Path, current)
+			relFromStart, relErr := filepath.Rel(startReal, current)
 			if relErr != nil {
 				return nil
 			}
-			cleanRel := filepath.ToSlash(relFromRoot)
+			cleanRel := filepath.ToSlash(relFromStart)
+			if cleanBase != "" {
+				cleanRel = cleanBase + "/" + cleanRel
+			}
 
 			info, statErr := d.Info()
 			if statErr != nil {
