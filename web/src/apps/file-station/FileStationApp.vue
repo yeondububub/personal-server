@@ -1677,6 +1677,17 @@ function joinRelPath(base: string, name: string): string {
   return base ? `${base}/${cleanName}` : cleanName
 }
 
+function pickUntitledFolderName(): string {
+  const existing = new Set(entries.value.map((e) => e.name.toLowerCase()))
+  const base = 'untitled folder'
+  if (!existing.has(base)) return base
+  let n = 1
+  while (existing.has(`${base} ${n}`)) {
+    n += 1
+  }
+  return `${base} ${n}`
+}
+
 async function submitDialog(): Promise<void> {
   const d = dialog.value
   if (d.kind === 'none' || !currentRootId.value) return
@@ -1684,10 +1695,10 @@ async function submitDialog(): Promise<void> {
 
   try {
     if (d.kind === 'mkdir') {
-      if (!d.value.trim()) return
+      const folderName = d.value.trim() || pickUntitledFolderName()
       await api.mkdir({
         rootId: currentRootId.value,
-        relPath: joinRelPath(currentRelPath.value, d.value),
+        relPath: joinRelPath(currentRelPath.value, folderName),
       })
     } else if (d.kind === 'new-file') {
       if (!d.value.trim()) return
@@ -3174,7 +3185,13 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
               v-model="dialog.value"
               type="text"
               class="dsm-input w-full"
-              :placeholder="dialog.kind === 'new-file' ? 'example.yaml' : '이름 입력'"
+              :placeholder="
+                dialog.kind === 'mkdir'
+                  ? pickUntitledFolderName()
+                  : dialog.kind === 'new-file'
+                    ? 'example.yaml'
+                    : '이름 입력'
+              "
             />
           </template>
           <div v-else class="space-y-3 text-[12.5px] leading-relaxed text-[#333f4d]">
