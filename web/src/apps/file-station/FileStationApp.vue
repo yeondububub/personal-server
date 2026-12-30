@@ -27,6 +27,7 @@ import {
   ArrowUpDown,
   ClipboardPaste,
   Copy,
+  CornerUpRight,
   Eye,
   EyeOff,
   FolderInput,
@@ -470,6 +471,23 @@ function exitAdvancedSearch(): void {
   advFromDate.value = ''
   advToDate.value = ''
   advRecursive.value = true
+}
+
+async function revealEntryLocation(entry: FileEntry): Promise<void> {
+  if (!currentRootId.value) return
+  closePopups()
+  const targetRel = entry.relPath
+  const parentRel = parentRelOf(targetRel)
+  const needsHidden = entry.name.startsWith('.') && !showHiddenFiles.value
+  exitAdvancedSearch()
+  await loadDirectory(currentRootId.value, parentRel)
+  if (needsHidden) {
+    showHiddenFiles.value = true
+  }
+  if (entries.value.some((e) => e.relPath === targetRel)) {
+    selectedPaths.value = [targetRel]
+    lastSelectedRelPath.value = targetRel
+  }
 }
 
 watch(searchQuery, (next) => {
@@ -2223,6 +2241,15 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                 <span>열기</span>
               </button>
               <button
+                v-if="advSearchActive && selectedEntry"
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
+                @click="revealEntryLocation(selectedEntry)"
+              >
+                <CornerUpRight class="h-3.5 w-3.5 text-[#0086e5]" />
+                <span>파일 위치 열기</span>
+              </button>
+              <button
                 type="button"
                 class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-[12px] text-[#333f4d] hover:bg-[#eef2f6]"
                 @click="downloadSelectionOrFolder"
@@ -2632,13 +2659,15 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                     >
                       {{ entry.name }}
                     </div>
-                    <div
+                    <button
                       v-if="advSearchActive && parentRelOf(entry.relPath)"
-                      class="truncate font-mono text-[10.5px] text-[#64748b]"
-                      :title="parentRelOf(entry.relPath)"
+                      type="button"
+                      class="block max-w-full cursor-pointer truncate text-left font-mono text-[10.5px] text-[#64748b] hover:text-[#0086e5] hover:underline"
+                      :title="`${parentRelOf(entry.relPath)} 폴더로 이동`"
+                      @click.stop="revealEntryLocation(entry)"
                     >
                       {{ parentRelOf(entry.relPath) }}
-                    </div>
+                    </button>
                     <div
                       v-if="uiStore.isMobileLayout"
                       class="mt-0.5 truncate text-[11px] text-[#64748b]"
@@ -2777,13 +2806,15 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
                 >
                   {{ entry.name }}
                 </div>
-                <div
+                <button
                   v-if="advSearchActive && parentRelOf(entry.relPath)"
-                  class="truncate text-[10px] text-[#0074cc]"
-                  :title="parentRelOf(entry.relPath)"
+                  type="button"
+                  class="block max-w-full cursor-pointer truncate text-left text-[10px] text-[#0074cc] hover:underline"
+                  :title="`${parentRelOf(entry.relPath)} 폴더로 이동`"
+                  @click.stop="revealEntryLocation(entry)"
                 >
                   /{{ parentRelOf(entry.relPath) }}
-                </div>
+                </button>
                 <div class="truncate text-[10.5px] tabular-nums text-[#64748b]">
                   {{ entry.isDir ? '폴더' : `${formatBytes(entry.size)} · ${fileTypeLabel(entry)}` }}
                 </div>
@@ -2915,6 +2946,16 @@ function iconBadgeClass(kind: FileKind, fileName = ''): string {
         >
           <FolderOpen class="h-3.5 w-3.5 text-[#5a6776]" />
           <span>열기</span>
+        </button>
+
+        <button
+          v-if="advSearchActive && selectedEntry"
+          type="button"
+          class="flex w-full cursor-pointer items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#e7f3ff] hover:text-[#005fa8]"
+          @click="revealEntryLocation(selectedEntry)"
+        >
+          <CornerUpRight class="h-3.5 w-3.5 text-[#0086e5]" />
+          <span>파일 위치 열기</span>
         </button>
 
         <button
