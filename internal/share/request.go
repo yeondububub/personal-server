@@ -1,6 +1,7 @@
 package share
 
 import (
+	"crypto/hmac"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -226,7 +227,8 @@ func (h *Handler) isRequestUnlocked(r *http.Request, rec fileRequestRecord) bool
 	if err != nil {
 		return false
 	}
-	return c.Value == h.signShareUnlock("req:"+rec.Token, rec.ExpiresAt)
+	expected := h.signShareUnlock("req:"+rec.Token, rec.ExpiresAt)
+	return hmac.Equal([]byte(c.Value), []byte(expected))
 }
 
 func (h *Handler) handlePublicRequestInfo(w http.ResponseWriter, r *http.Request) {
