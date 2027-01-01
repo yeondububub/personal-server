@@ -11,6 +11,7 @@ import {
   HardDrive,
   Info,
   Layers,
+  PieChart,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -25,8 +26,9 @@ import type {
   StoragePhysicalDrive,
 } from '../../types/api'
 import { formatBytes } from '../../utils/format'
+import DiskUsageAnalyzer from './DiskUsageAnalyzer.vue'
 
-type StorageTab = 'overview' | 'volumes' | 'drives'
+type StorageTab = 'overview' | 'volumes' | 'drives' | 'usage'
 
 const activeTab = ref<StorageTab>('overview')
 const overview = ref<StorageOverview | null>(null)
@@ -170,6 +172,7 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
   { id: 'overview', label: '개요' },
   { id: 'volumes', label: '스토리지' },
   { id: 'drives', label: 'HDD/SSD' },
+  { id: 'usage', label: '용량 분석' },
 ]
 </script>
 
@@ -194,7 +197,8 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
           >
             <Activity v-if="item.id === 'overview'" class="h-4 w-4 shrink-0" />
             <Layers v-else-if="item.id === 'volumes'" class="h-4 w-4 shrink-0" />
-            <HardDrive v-else class="h-4 w-4 shrink-0" />
+            <HardDrive v-else-if="item.id === 'drives'" class="h-4 w-4 shrink-0" />
+            <PieChart v-else class="h-4 w-4 shrink-0" />
             <span class="truncate">{{ item.label }}</span>
           </button>
         </nav>
@@ -220,10 +224,19 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
         <div class="flex items-center gap-2">
           <Database class="h-4 w-4 text-[#0572ec]" />
           <h2 class="text-[13.5px] font-semibold text-[#1e293b]">
-            {{ activeTab === 'overview' ? '스토리지 개요' : activeTab === 'volumes' ? '스토리지 볼륨' : 'HDD / SSD 드라이브' }}
+            {{
+              activeTab === 'overview'
+                ? '스토리지 개요'
+                : activeTab === 'volumes'
+                  ? '스토리지 볼륨'
+                  : activeTab === 'drives'
+                    ? 'HDD / SSD 드라이브'
+                    : '폴더별 용량 분석'
+            }}
           </h2>
         </div>
         <button
+          v-if="activeTab !== 'usage'"
           type="button"
           class="dsm-btn"
           :disabled="loading"
@@ -242,7 +255,11 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
           {{ errorMessage }}
         </div>
 
-        <div v-if="!overview && loading" class="py-16 text-center text-[#64748b]">
+        <div v-if="activeTab === 'usage'">
+          <DiskUsageAnalyzer />
+        </div>
+
+        <div v-else-if="!overview && loading" class="py-16 text-center text-[#64748b]">
           저장장치 정보를 불러오는 중...
         </div>
 

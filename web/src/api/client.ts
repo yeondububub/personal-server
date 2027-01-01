@@ -37,6 +37,7 @@ import {
   parseDockerStacks,
   parseDockerTextOutput,
   parseDockerVolumes,
+  parseDiskUsageResponse,
   parseFileList,
   parseFileSearchResult,
   parseFileStatInfo,
@@ -83,6 +84,7 @@ import {
   type DockerStack,
   type DockerStackDetail,
   type DockerVolume,
+  type DiskUsageResponse,
   type FileEntry,
   type FileListResult,
   type FileSearchResult,
@@ -412,6 +414,21 @@ export const api = {
     const qs = new URLSearchParams({ root: params.rootId, path: params.relPath })
     const raw = await requestJSON(`/api/files/stat?${qs.toString()}`)
     return parseFileStatInfo(raw)
+  },
+
+  async fetchDiskUsage(params: {
+    readonly rootId: string
+    readonly relPath?: string
+    readonly top?: number
+    readonly signal?: AbortSignal
+  }): Promise<DiskUsageResponse> {
+    const qs = new URLSearchParams({ root: params.rootId })
+    if (params.relPath) qs.set('path', params.relPath)
+    if (params.top && params.top > 0) qs.set('top', String(params.top))
+    const raw = await requestJSON(`/api/files/usage?${qs.toString()}`, {
+      signal: params.signal,
+    })
+    return parseDiskUsageResponse(raw)
   },
 
   async restoreFromRecycle(params: { readonly rootId: string; readonly relPath: string }): Promise<void> {

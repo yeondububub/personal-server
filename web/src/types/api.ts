@@ -275,6 +275,47 @@ export interface FileStatInfo {
   readonly readOnly: boolean
 }
 
+export interface DiskUsageChild {
+  readonly name: string
+  readonly relPath: string
+  readonly isDir: boolean
+  readonly kind: FileKind
+  readonly bytes: number
+  readonly fileCount: number
+  readonly dirCount: number
+  readonly percent: number
+}
+
+export interface DiskUsageLargeFile {
+  readonly name: string
+  readonly relPath: string
+  readonly parentRel: string
+  readonly kind: FileKind
+  readonly bytes: number
+  readonly modTime: number
+}
+
+export interface DiskUsageKindStat {
+  readonly kind: FileKind
+  readonly bytes: number
+  readonly count: number
+  readonly percent: number
+}
+
+export interface DiskUsageResponse {
+  readonly rootId: string
+  readonly rootName: string
+  readonly relPath: string
+  readonly totalBytes: number
+  readonly fileCount: number
+  readonly dirCount: number
+  readonly scannedMs: number
+  readonly truncated: boolean
+  readonly children: readonly DiskUsageChild[]
+  readonly largestFiles: readonly DiskUsageLargeFile[]
+  readonly byKind: readonly DiskUsageKindStat[]
+}
+
 export interface NetworkIfaceInfo {
   readonly name: string
   readonly mac: string
@@ -1053,6 +1094,67 @@ export function parseFileStatInfo(payload: unknown): FileStatInfo {
     modTime: readNumber(payload, 'modTime'),
     mode: readString(payload, 'mode'),
     readOnly: readBoolean(payload, 'readOnly'),
+  }
+}
+
+export function parseDiskUsageResponse(payload: unknown): DiskUsageResponse {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 용량 분석 응답입니다.')
+  }
+  const children: DiskUsageChild[] = []
+  if (Array.isArray(payload.children)) {
+    for (const raw of payload.children) {
+      if (!isRecord(raw)) continue
+      children.push({
+        name: readString(raw, 'name'),
+        relPath: readString(raw, 'relPath'),
+        isDir: readBoolean(raw, 'isDir'),
+        kind: parseFileKind(raw.kind),
+        bytes: readNumber(raw, 'bytes'),
+        fileCount: readNumber(raw, 'fileCount'),
+        dirCount: readNumber(raw, 'dirCount'),
+        percent: readNumber(raw, 'percent'),
+      })
+    }
+  }
+  const largestFiles: DiskUsageLargeFile[] = []
+  if (Array.isArray(payload.largestFiles)) {
+    for (const raw of payload.largestFiles) {
+      if (!isRecord(raw)) continue
+      largestFiles.push({
+        name: readString(raw, 'name'),
+        relPath: readString(raw, 'relPath'),
+        parentRel: readString(raw, 'parentRel'),
+        kind: parseFileKind(raw.kind),
+        bytes: readNumber(raw, 'bytes'),
+        modTime: readNumber(raw, 'modTime'),
+      })
+    }
+  }
+  const byKind: DiskUsageKindStat[] = []
+  if (Array.isArray(payload.byKind)) {
+    for (const raw of payload.byKind) {
+      if (!isRecord(raw)) continue
+      byKind.push({
+        kind: parseFileKind(raw.kind),
+        bytes: readNumber(raw, 'bytes'),
+        count: readNumber(raw, 'count'),
+        percent: readNumber(raw, 'percent'),
+      })
+    }
+  }
+  return {
+    rootId: readString(payload, 'rootId'),
+    rootName: readString(payload, 'rootName'),
+    relPath: readString(payload, 'relPath'),
+    totalBytes: readNumber(payload, 'totalBytes'),
+    fileCount: readNumber(payload, 'fileCount'),
+    dirCount: readNumber(payload, 'dirCount'),
+    scannedMs: readNumber(payload, 'scannedMs'),
+    truncated: readBoolean(payload, 'truncated'),
+    children,
+    largestFiles,
+    byKind,
   }
 }
 
