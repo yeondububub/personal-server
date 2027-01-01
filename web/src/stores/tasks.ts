@@ -21,7 +21,16 @@ export interface UploadTaskItem {
   completedAt: number | null
 }
 
-export type BackgroundTaskKind = 'move' | 'delete' | 'zip' | 'docker' | 'wargame' | 'convert' | 'other'
+export type BackgroundTaskKind =
+  | 'move'
+  | 'delete'
+  | 'zip'
+  | 'docker'
+  | 'wargame'
+  | 'convert'
+  | 'scan'
+  | 'backup'
+  | 'other'
 export type BackgroundTaskStatus = 'running' | 'done' | 'error'
 
 export interface BackgroundTaskItem {
@@ -32,6 +41,8 @@ export interface BackgroundTaskItem {
   progress: number | null
   status: BackgroundTaskStatus
   error: string
+  cancelable: boolean
+  openLabel: string
   createdAt: number
   completedAt: number | null
 }
@@ -49,6 +60,8 @@ export const useTasksStore = defineStore('tasks', () => {
 
   const pendingQueue: PendingUploadEntry[] = []
   const controllers = new Map<string, AbortController>()
+  const taskCancelHandlers = new Map<string, () => void | Promise<void>>()
+  const taskOpenHandlers = new Map<string, () => void>()
   let workerRunning = false
   let convertPollTimer: ReturnType<typeof setInterval> | null = null
   let seq = 1
@@ -235,8 +248,17 @@ export const useTasksStore = defineStore('tasks', () => {
     readonly title: string
     readonly detail?: string
     readonly progress?: number | null
+    readonly onCancel?: () => void | Promise<void>
+    readonly onOpen?: () => void
+    readonly openLabel?: string
   }): string {
     const id = `task-${seq++}`
+    if (params.onCancel) {
+      taskCancelHandlers.set(id, params.onCancel)
+    }
+    if (params.onOpen) {
+      taskOpenHandlers.set(id, params.onOpen)
+    }
     tasks.value.unshift({
       id,
       kind: params.kind,
@@ -245,10 +267,17 @@ export const useTasksStore = defineStore('tasks', () => {
       progress: params.progress ?? null,
       status: 'running',
       error: '',
+      cancelable: !!params.onCancel,
+      openLabel: params.onOpen ? (params.openLabel ?? '열기') : '',
       createdAt: Date.now(),
       completedAt: null,
     })
     if (tasks.value.length > 40) {
+      const removed = tasks.value.slice(40)
+      for (const r of removed) {
+        taskCancelHandlers.delete(r.id)
+        taskOpenHandlers.delete(r.id)
+      }
       tasks.value = tasks.value.slice(0, 40)
     }
     return id
@@ -263,8 +292,10 @@ export const useTasksStore = defineStore('tasks', () => {
 
   function finishTask(id: string, detail?: string): void {
     const t = tasks.value.find((item) => item.id === id)
+    taskCancelHandlers.delete(id)
     if (!t) return
     t.status = 'done'
+    t.cancelable = false
     t.progress = 100
     if (detail !== undefined) t.detail = detail
     t.completedAt = Date.now()
@@ -272,13 +303,39 @@ export const useTasksStore = defineStore('tasks', () => {
 
   function failTask(id: string, error: string): void {
     const t = tasks.value.find((item) => item.id === id)
+    taskCancelHandlers.delete(id)
     if (!t) return
     t.status = 'error'
+    t.cancelable = false
     t.error = error
     t.completedAt = Date.now()
   }
 
+  async function cancelTask(id: string): Promise<void> {
+    if (id.startsWith('convert:')) {
+      await cancelConvertTask(id)
+      return
+    }
+    const handler = taskCancelHandlers.get(id)
+    if (!handler) return
+    taskCancelHandlers.delete(id)
+    await handler()
+  }
+
+  function openTaskResult(id: string): void {
+    const handler = taskOpenHandlers.get(id)
+    if (handler) {
+      handler()
+    }
+  }
+
   function clearFinishedTasks(): void {
+    for (const t of tasks.value) {
+      if (t.status !== 'running') {
+        taskCancelHandlers.delete(t.id)
+        taskOpenHandlers.delete(t.id)
+      }
+    }
     tasks.value = tasks.value.filter((t) => t.status === 'running')
   }
 
@@ -312,6 +369,8 @@ export const useTasksStore = defineStore('tasks', () => {
             progress: job.progress,
             status: 'running',
             error: '',
+            cancelable: true,
+            openLabel: '',
             createdAt: job.createdAt * 1000,
             completedAt: null,
           }
@@ -321,10 +380,12 @@ export const useTasksStore = defineStore('tasks', () => {
           existing.progress = job.status === 'done' ? 100 : job.progress
           if (job.status === 'done' && existing.status === 'running') {
             existing.status = 'done'
+            existing.cancelable = false
             existing.completedAt = Date.now()
             changedRoots.add(job.rootId)
           } else if ((job.status === 'error' || job.status === 'cancelled') && existing.status === 'running') {
             existing.status = 'error'
+            existing.cancelable = false
             existing.error = job.error || '변환 취소됨'
             existing.completedAt = Date.now()
           }
@@ -369,6 +430,8 @@ export const useTasksStore = defineStore('tasks', () => {
       progress: 0,
       status: 'running',
       error: '',
+      cancelable: true,
+      openLabel: '',
       createdAt: Date.now(),
       completedAt: null,
     })
@@ -387,6 +450,8 @@ export const useTasksStore = defineStore('tasks', () => {
       ctrl.abort()
     }
     controllers.clear()
+    taskCancelHandlers.clear()
+    taskOpenHandlers.clear()
     pendingQueue.length = 0
     if (convertPollTimer) {
       clearInterval(convertPollTimer)
@@ -410,6 +475,8 @@ export const useTasksStore = defineStore('tasks', () => {
     updateTask,
     finishTask,
     failTask,
+    cancelTask,
+    openTaskResult,
     clearFinishedTasks,
     startVideoConvert,
     cancelConvertTask,

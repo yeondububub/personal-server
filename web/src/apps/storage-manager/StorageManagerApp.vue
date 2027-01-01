@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Activity,
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  CopyCheck,
   Cpu,
   Database,
   HardDrive,
@@ -26,11 +27,24 @@ import type {
   StoragePhysicalDrive,
 } from '../../types/api'
 import { formatBytes } from '../../utils/format'
+import { useStorageJobsStore, type StorageManagerTab } from '../../stores/storageJobs'
 import DiskUsageAnalyzer from './DiskUsageAnalyzer.vue'
+import DuplicateFinder from './DuplicateFinder.vue'
 
-type StorageTab = 'overview' | 'volumes' | 'drives' | 'usage'
+type StorageTab = StorageManagerTab
 
-const activeTab = ref<StorageTab>('overview')
+const storageJobs = useStorageJobsStore()
+const activeTab = ref<StorageTab>(storageJobs.consumeRequestedTab() ?? 'overview')
+
+watch(
+  () => storageJobs.requestedTab,
+  (next) => {
+    if (next) {
+      activeTab.value = next
+      storageJobs.requestedTab = null
+    }
+  },
+)
 const overview = ref<StorageOverview | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
@@ -173,6 +187,7 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
   { id: 'volumes', label: '스토리지' },
   { id: 'drives', label: 'HDD/SSD' },
   { id: 'usage', label: '용량 분석' },
+  { id: 'duplicates', label: '중복 파일' },
 ]
 </script>
 
@@ -198,7 +213,8 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
             <Activity v-if="item.id === 'overview'" class="h-4 w-4 shrink-0" />
             <Layers v-else-if="item.id === 'volumes'" class="h-4 w-4 shrink-0" />
             <HardDrive v-else-if="item.id === 'drives'" class="h-4 w-4 shrink-0" />
-            <PieChart v-else class="h-4 w-4 shrink-0" />
+            <PieChart v-else-if="item.id === 'usage'" class="h-4 w-4 shrink-0" />
+            <CopyCheck v-else class="h-4 w-4 shrink-0" />
             <span class="truncate">{{ item.label }}</span>
           </button>
         </nav>
@@ -231,12 +247,14 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
                   ? '스토리지 볼륨'
                   : activeTab === 'drives'
                     ? 'HDD / SSD 드라이브'
-                    : '폴더별 용량 분석'
+                    : activeTab === 'usage'
+                      ? '폴더별 용량 분석'
+                      : '중복 파일 찾기'
             }}
           </h2>
         </div>
         <button
-          v-if="activeTab !== 'usage'"
+          v-if="activeTab !== 'usage' && activeTab !== 'duplicates'"
           type="button"
           class="dsm-btn"
           :disabled="loading"
@@ -257,6 +275,10 @@ const NAV_ITEMS: readonly { readonly id: StorageTab; readonly label: string }[] 
 
         <div v-if="activeTab === 'usage'">
           <DiskUsageAnalyzer />
+        </div>
+
+        <div v-else-if="activeTab === 'duplicates'">
+          <DuplicateFinder />
         </div>
 
         <div v-else-if="!overview && loading" class="py-16 text-center text-[#64748b]">

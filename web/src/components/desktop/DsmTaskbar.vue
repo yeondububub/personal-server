@@ -683,13 +683,21 @@ async function handlePasswordSave(): Promise<void> {
                 {{ task.progress }}%
               </span>
               <button
-                v-if="task.status === 'running' && task.kind === 'convert'"
+                v-if="task.status === 'running' && task.cancelable"
                 type="button"
                 class="cursor-pointer rounded px-1.5 py-0.5 text-[10.5px] text-[#d9304f] hover:bg-[#fff0f2]"
-                title="변환 취소"
-                @click="tasksStore.cancelConvertTask(task.id)"
+                title="작업 취소"
+                @click="tasksStore.cancelTask(task.id)"
               >
                 취소
+              </button>
+              <button
+                v-if="task.openLabel"
+                type="button"
+                class="cursor-pointer rounded px-1.5 py-0.5 text-[10.5px] font-medium text-[#0086e5] hover:bg-[#e7f3ff]"
+                @click="tasksStore.openTaskResult(task.id); bgTasksOpen = false"
+              >
+                {{ task.openLabel }}
               </button>
               <Loader2 v-if="task.status === 'running'" class="h-4 w-4 shrink-0 animate-spin text-[#0086e5]" />
               <CheckCircle2 v-else-if="task.status === 'done'" class="h-4 w-4 shrink-0 text-[#2fb344]" />

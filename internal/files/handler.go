@@ -135,6 +135,7 @@ func (h *Handler) Routes(accessTier string) chi.Router {
 	r.Get("/search", h.handleSearch(accessTier))
 	r.Get("/stat", h.handleStat(accessTier))
 	r.Get("/usage", h.handleUsage(accessTier))
+	r.Get("/duplicates", h.handleDuplicates(accessTier))
 	r.Post("/mkdir", h.handleMkdir(accessTier))
 	r.Post("/rename", h.handleRename(accessTier))
 	r.Post("/move", h.handleMove(accessTier))

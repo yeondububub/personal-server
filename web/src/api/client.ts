@@ -38,6 +38,7 @@ import {
   parseDockerTextOutput,
   parseDockerVolumes,
   parseDiskUsageResponse,
+  parseDuplicatesResponse,
   parseFileList,
   parseFileSearchResult,
   parseFileStatInfo,
@@ -85,6 +86,7 @@ import {
   type DockerStackDetail,
   type DockerVolume,
   type DiskUsageResponse,
+  type DuplicatesResponse,
   type FileEntry,
   type FileListResult,
   type FileSearchResult,
@@ -429,6 +431,23 @@ export const api = {
       signal: params.signal,
     })
     return parseDiskUsageResponse(raw)
+  },
+
+  async fetchDuplicates(params: {
+    readonly rootId: string
+    readonly relPath?: string
+    readonly minSizeKB?: number
+    readonly maxGroups?: number
+    readonly signal?: AbortSignal
+  }): Promise<DuplicatesResponse> {
+    const qs = new URLSearchParams({ root: params.rootId })
+    if (params.relPath) qs.set('path', params.relPath)
+    if (params.minSizeKB !== undefined) qs.set('minSizeKB', String(params.minSizeKB))
+    if (params.maxGroups && params.maxGroups > 0) qs.set('maxGroups', String(params.maxGroups))
+    const raw = await requestJSON(`/api/files/duplicates?${qs.toString()}`, {
+      signal: params.signal,
+    })
+    return parseDuplicatesResponse(raw)
   },
 
   async restoreFromRecycle(params: { readonly rootId: string; readonly relPath: string }): Promise<void> {

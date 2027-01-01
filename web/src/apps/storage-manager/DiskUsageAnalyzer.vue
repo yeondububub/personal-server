@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,14 +13,13 @@ import {
   Music,
   PieChart,
   RefreshCw,
+  X,
 } from 'lucide-vue-next'
-import { api } from '../../api/client'
 import { useDesktopStore } from '../../stores/desktop'
+import { useStorageJobsStore } from '../../stores/storageJobs'
 import type {
   DiskUsageChild,
-  DiskUsageResponse,
   FileKind,
-  MountRoot,
 } from '../../types/api'
 import { formatBytes, formatDateTime } from '../../utils/format'
 
@@ -55,17 +54,21 @@ const TREEMAP_PALETTE = [
 ] as const
 
 const desktopStore = useDesktopStore()
+const storageJobs = useStorageJobsStore()
 
-const roots = ref<readonly MountRoot[]>([])
-const selectedRootId = ref('')
-const currentRelPath = ref('')
-const topCount = ref<number>(20)
-const usage = ref<DiskUsageResponse | null>(null)
-const loading = ref(false)
-const errorMessage = ref('')
+const roots = computed(() => storageJobs.roots)
+const selectedRootId = computed(() => storageJobs.usageRootId)
+const currentRelPath = computed(() => storageJobs.usageRelPath)
+const topCount = computed({
+  get: () => storageJobs.usageTopCount,
+  set: (v: number) => {
+    storageJobs.usageTopCount = v
+  },
+})
+const usage = computed(() => storageJobs.usageResult)
+const loading = computed(() => storageJobs.usageLoading)
+const errorMessage = computed(() => storageJobs.usageError)
 const showAllChildren = ref(false)
-
-let activeAbort: AbortController | null = null
 
 const breadcrumbs = computed(() => {
   if (!currentRelPath.value) return []
@@ -223,47 +226,18 @@ const treemapBlocks = computed<readonly TreemapBlock[]>(() => {
 
 async function analyze(rootId: string, relPath: string): Promise<void> {
   if (!rootId) return
-  if (activeAbort) {
-    activeAbort.abort()
-  }
-  const controller = new AbortController()
-  activeAbort = controller
-
-  selectedRootId.value = rootId
-  currentRelPath.value = relPath
   showAllChildren.value = false
-  loading.value = true
-  errorMessage.value = ''
-
-  try {
-    const res = await api.fetchDiskUsage({
-      rootId,
-      relPath,
-      top: topCount.value,
-      signal: controller.signal,
-    })
-    if (controller.signal.aborted) return
-    usage.value = res
-  } catch (err) {
-    if (controller.signal.aborted) return
-    errorMessage.value = err instanceof Error ? err.message : '폴더 용량 분석에 실패했습니다.'
-  } finally {
-    if (!controller.signal.aborted) {
-      loading.value = false
-    }
-  }
+  await storageJobs.runUsageScan({ rootId, relPath, top: topCount.value })
 }
 
 async function initRoots(): Promise<void> {
   try {
-    const list = await api.fetchRoots()
-    roots.value = list
-    const first = list[0]
-    if (first) {
-      await analyze(first.id, '')
+    const list = await storageJobs.ensureRoots()
+    if (!storageJobs.usageResult && !storageJobs.usageLoading && list[0]) {
+      await analyze(storageJobs.usageRootId || list[0].id, storageJobs.usageRelPath)
     }
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '마운트 폴더 목록을 불러오지 못했습니다.'
+    storageJobs.usageError = err instanceof Error ? err.message : '마운트 폴더 목록을 불러오지 못했습니다.'
   }
 }
 
@@ -299,13 +273,6 @@ function handleTopCountChange(): void {
 
 onMounted(() => {
   void initRoots()
-})
-
-onUnmounted(() => {
-  if (activeAbort) {
-    activeAbort.abort()
-    activeAbort = null
-  }
 })
 </script>
 
@@ -346,13 +313,23 @@ onUnmounted(() => {
             </select>
           </label>
           <button
+            v-if="!loading"
             type="button"
             class="dsm-btn !h-7 !px-2.5 !text-[11.5px]"
-            :disabled="loading || !selectedRootId"
+            :disabled="!selectedRootId"
             @click="analyze(selectedRootId, currentRelPath)"
           >
-            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+            <RefreshCw class="h-3.5 w-3.5" />
             <span>다시 분석</span>
+          </button>
+          <button
+            v-else
+            type="button"
+            class="dsm-btn dsm-btn-danger !h-7 !px-2.5 !text-[11.5px]"
+            @click="storageJobs.cancelUsageScan()"
+          >
+            <X class="h-3.5 w-3.5" />
+            <span>중지</span>
           </button>
         </div>
       </div>

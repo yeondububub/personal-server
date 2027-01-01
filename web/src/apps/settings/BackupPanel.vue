@@ -3,11 +3,13 @@ import { onMounted, ref } from 'vue'
 import { Archive, Play, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useConfirmStore } from '../../stores/confirm'
+import { useTasksStore } from '../../stores/tasks'
 import type { MountRoot } from '../../types/api'
 import type { BackupJobItem, BackupMode, BackupSnapshotItem } from '../../types/features'
 import { formatBytes, formatDateTime } from '../../utils/format'
 
 const confirmStore = useConfirmStore()
+const tasksStore = useTasksStore()
 
 const jobs = ref<readonly BackupJobItem[]>([])
 const roots = ref<readonly MountRoot[]>([])
@@ -79,15 +81,24 @@ async function handleRun(job: BackupJobItem): Promise<void> {
   runningId.value = job.id
   errorMessage.value = ''
   statusMessage.value = ''
+  const taskId = tasksStore.startTask({
+    kind: 'backup',
+    title: `백업 실행 (${job.name})`,
+    detail: `${job.srcRootId}/${job.srcRelPath || ''} → ${job.dstRootId}/${job.dstRelPath || ''}`,
+    progress: null,
+  })
   try {
     const summary = await api.runBackupJob(job.id)
     statusMessage.value = summary
+    tasksStore.finishTask(taskId, summary || '백업 완료')
     await loadAll()
     if (expandedJobId.value === job.id) {
       await loadSnapshots(job.id)
     }
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '백업 실행에 실패했습니다.'
+    const msg = err instanceof Error ? err.message : '백업 실행에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
   } finally {
     runningId.value = null
   }
@@ -122,11 +133,21 @@ async function handleRestore(job: BackupJobItem, snap: BackupSnapshotItem): Prom
   restoringKey.value = `${job.id}:${snap.name}`
   errorMessage.value = ''
   statusMessage.value = ''
+  const taskId = tasksStore.startTask({
+    kind: 'backup',
+    title: `스냅샷 복원 (${job.name})`,
+    detail: snap.name,
+    progress: null,
+  })
   try {
     const count = await api.restoreBackupSnapshot(job.id, snap.name)
-    statusMessage.value = `'${snap.name}'에서 ${count}개 파일을 복원했습니다.`
+    const doneMsg = `'${snap.name}'에서 ${count}개 파일을 복원했습니다.`
+    statusMessage.value = doneMsg
+    tasksStore.finishTask(taskId, doneMsg)
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '복원에 실패했습니다.'
+    const msg = err instanceof Error ? err.message : '복원에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
   } finally {
     restoringKey.value = null
   }

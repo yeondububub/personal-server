@@ -3,11 +3,13 @@ import { onMounted, ref } from 'vue'
 import { CalendarClock, Play, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
+import { useTasksStore } from '../../stores/tasks'
 import type { MountRoot } from '../../types/api'
 import type { BackupJobItem, ScheduledTaskItem, ScheduledTaskKind } from '../../types/features'
 import { formatDateTime } from '../../utils/format'
 
 const authStore = useAuthStore()
+const tasksStore = useTasksStore()
 
 const tasks = ref<readonly ScheduledTaskItem[]>([])
 const backups = ref<readonly BackupJobItem[]>([])
@@ -107,16 +109,27 @@ async function handleRunNow(task: ScheduledTaskItem): Promise<void> {
   runningId.value = task.id
   errorMessage.value = ''
   statusMessage.value = ''
+  const taskId = tasksStore.startTask({
+    kind: task.kind === 'backup' ? 'backup' : 'other',
+    title: `스케줄 실행 (${task.name})`,
+    detail: '실행 중...',
+    progress: null,
+  })
   try {
     const res = await api.runScheduledTask(task.id)
     if (res.ok) {
       statusMessage.value = `'${task.name}' 실행 완료: ${res.output || '성공'}`
+      tasksStore.finishTask(taskId, res.output || '성공')
     } else {
-      errorMessage.value = `'${task.name}' 실행 실패: ${res.error || res.output}`
+      const errMsg = res.error || res.output || '실행 실패'
+      errorMessage.value = `'${task.name}' 실행 실패: ${errMsg}`
+      tasksStore.failTask(taskId, errMsg)
     }
     await loadAll()
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '작업 실행에 실패했습니다.'
+    const msg = err instanceof Error ? err.message : '작업 실행에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
   } finally {
     runningId.value = null
   }

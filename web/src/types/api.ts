@@ -316,6 +316,36 @@ export interface DiskUsageResponse {
   readonly byKind: readonly DiskUsageKindStat[]
 }
 
+export interface DuplicateFileEntry {
+  readonly name: string
+  readonly relPath: string
+  readonly parentRel: string
+  readonly kind: FileKind
+  readonly modTime: number
+}
+
+export interface DuplicateGroup {
+  readonly hash: string
+  readonly size: number
+  readonly count: number
+  readonly wastedBytes: number
+  readonly files: readonly DuplicateFileEntry[]
+}
+
+export interface DuplicatesResponse {
+  readonly rootId: string
+  readonly rootName: string
+  readonly relPath: string
+  readonly readOnly: boolean
+  readonly scannedFiles: number
+  readonly scannedMs: number
+  readonly truncated: boolean
+  readonly totalGroups: number
+  readonly duplicateFiles: number
+  readonly reclaimableBytes: number
+  readonly groups: readonly DuplicateGroup[]
+}
+
 export interface NetworkIfaceInfo {
   readonly name: string
   readonly mac: string
@@ -1155,6 +1185,51 @@ export function parseDiskUsageResponse(payload: unknown): DiskUsageResponse {
     children,
     largestFiles,
     byKind,
+  }
+}
+
+export function parseDuplicatesResponse(payload: unknown): DuplicatesResponse {
+  if (!isRecord(payload)) {
+    throw new Error('유효하지 않은 중복 파일 응답입니다.')
+  }
+  const groups: DuplicateGroup[] = []
+  if (Array.isArray(payload.groups)) {
+    for (const rawGroup of payload.groups) {
+      if (!isRecord(rawGroup)) continue
+      const files: DuplicateFileEntry[] = []
+      if (Array.isArray(rawGroup.files)) {
+        for (const rawFile of rawGroup.files) {
+          if (!isRecord(rawFile)) continue
+          files.push({
+            name: readString(rawFile, 'name'),
+            relPath: readString(rawFile, 'relPath'),
+            parentRel: readString(rawFile, 'parentRel'),
+            kind: parseFileKind(rawFile.kind),
+            modTime: readNumber(rawFile, 'modTime'),
+          })
+        }
+      }
+      groups.push({
+        hash: readString(rawGroup, 'hash'),
+        size: readNumber(rawGroup, 'size'),
+        count: readNumber(rawGroup, 'count'),
+        wastedBytes: readNumber(rawGroup, 'wastedBytes'),
+        files,
+      })
+    }
+  }
+  return {
+    rootId: readString(payload, 'rootId'),
+    rootName: readString(payload, 'rootName'),
+    relPath: readString(payload, 'relPath'),
+    readOnly: readBoolean(payload, 'readOnly'),
+    scannedFiles: readNumber(payload, 'scannedFiles'),
+    scannedMs: readNumber(payload, 'scannedMs'),
+    truncated: readBoolean(payload, 'truncated'),
+    totalGroups: readNumber(payload, 'totalGroups'),
+    duplicateFiles: readNumber(payload, 'duplicateFiles'),
+    reclaimableBytes: readNumber(payload, 'reclaimableBytes'),
+    groups,
   }
 }
 

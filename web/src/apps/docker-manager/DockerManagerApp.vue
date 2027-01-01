@@ -31,6 +31,7 @@ import { oneDark } from '@codemirror/theme-one-dark'
 import { yaml } from '@codemirror/lang-yaml'
 import { api } from '../../api/client'
 import { useDesktopStore } from '../../stores/desktop'
+import { useTasksStore } from '../../stores/tasks'
 import type {
   DockerContainer,
   DockerContainerInspect,
@@ -43,6 +44,8 @@ import type {
 
 type DockerSection = 'overview' | 'containers' | 'stacks' | 'images' | 'resources'
 type ContainerStateFilter = 'all' | 'running' | 'stopped'
+
+const tasksStore = useTasksStore()
 
 type LogsModalState =
   | { readonly kind: 'closed' }
@@ -411,14 +414,23 @@ async function handlePullImage(): Promise<void> {
   pullingImage.value = true
   errorMessage.value = ''
   imageCommandOutput.value = ''
+  const taskId = tasksStore.startTask({
+    kind: 'docker',
+    title: `Docker 이미지 Pull (${name})`,
+    detail: '이미지 다운로드 중...',
+    progress: null,
+  })
   try {
     const out = await api.pullDockerImage(name)
     imageCommandOutput.value = out !== '' ? out : `'${name}' 이미지를 가져왔습니다.`
     pullImageInput.value = ''
     showNotice(`이미지 '${name}' Pull 완료`)
+    tasksStore.finishTask(taskId, 'Pull 완료')
     await Promise.all([refreshOverview(), refreshImages()])
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '이미지 Pull에 실패했습니다.'
+    const msg = err instanceof Error ? err.message : '이미지 Pull에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
   } finally {
     pullingImage.value = false
   }
@@ -627,17 +639,27 @@ async function handleStackAction(action: 'up' | 'down' | 'recreate'): Promise<vo
     recreate: `docker compose pull && up -d --force-recreate (${name})`,
   }
   stackOutputTitle.value = titleMap[action]
+  const actionLabel = action === 'up' ? '배포' : action === 'down' ? '중지' : '재생성'
+  const taskId = tasksStore.startTask({
+    kind: 'docker',
+    title: `Docker 스택 ${actionLabel} (${name})`,
+    detail: titleMap[action],
+    progress: null,
+  })
   try {
     const out = await api.controlDockerStack({ name, action })
     stackOutput.value = out !== '' ? out : '명령이 정상적으로 완료되었습니다.'
-    showNotice(`스택 '${name}' ${action === 'up' ? '배포' : action === 'down' ? '중지' : '재생성'} 완료`)
+    showNotice(`스택 '${name}' ${actionLabel} 완료`)
+    tasksStore.finishTask(taskId, `${actionLabel} 완료`)
     await Promise.all([refreshOverview(), refreshStacks()])
     const updated = stacks.value.find((s) => s.name === name)
     if (updated && stackEditorMode.value.kind === 'edit') {
       stackEditorMode.value = { kind: 'edit', name: updated.name, status: updated.status }
     }
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '스택 실행에 실패했습니다.'
+    const msg = err instanceof Error ? err.message : '스택 실행에 실패했습니다.'
+    errorMessage.value = msg
+    tasksStore.failTask(taskId, msg)
   } finally {
     stackBusy.value = false
   }

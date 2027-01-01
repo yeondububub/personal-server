@@ -520,12 +520,20 @@ onUnmounted(() => {
                     {{ task.progress }}%
                   </span>
                   <button
-                    v-if="task.status === 'running' && task.kind === 'convert'"
+                    v-if="task.status === 'running' && task.cancelable"
                     type="button"
                     class="rounded px-2 py-1 text-[11.5px] text-[#d9304f]"
-                    @click="tasksStore.cancelConvertTask(task.id)"
+                    @click="tasksStore.cancelTask(task.id)"
                   >
                     취소
+                  </button>
+                  <button
+                    v-if="task.openLabel"
+                    type="button"
+                    class="rounded px-2 py-1 text-[11.5px] font-medium text-[#0086e5]"
+                    @click="tasksStore.openTaskResult(task.id); drawerKind = 'none'"
+                  >
+                    {{ task.openLabel }}
                   </button>
                   <Loader2 v-if="task.status === 'running'" class="h-4 w-4 animate-spin text-[#0086e5]" />
                   <CheckCircle2 v-else-if="task.status === 'done'" class="h-4 w-4 text-[#2fb344]" />
